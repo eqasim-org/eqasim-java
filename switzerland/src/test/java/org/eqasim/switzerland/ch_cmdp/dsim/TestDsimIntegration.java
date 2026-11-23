@@ -165,10 +165,17 @@ public class TestDsimIntegration {
 
     @Test public void restartTeleportedBikeDsimOutputsWithQsimBikesAndRoadTransit() throws Exception { restart(false); }
     @Test public void restartIsolatedBikeDsimOutputsWithQsimBikesAndRoadTransit() throws Exception { restart(true); }
+    @Test public void teleportedDsimExportsNetworkBikeRoutesWhenBaselineRequiresThem() throws Exception {
+        restart(false, true);
+    }
 
     /** Run real DSim, reload its final files, then run real QSim with the production startup/restore hooks. */
     private void restart(boolean networkBikes) throws Exception {
-        var prepared = prepareScenario(1, networkBikes, true);
+        restart(networkBikes, false);
+    }
+
+    private void restart(boolean networkBikes, boolean exportNetworkBikes) throws Exception {
+        var prepared = prepareScenario(1, networkBikes, true, exportNetworkBikes);
         var scenario = prepared.scenario();
         var first = new Controler(scenario);
         first.addOverridingModule(new AbstractModule() {
@@ -191,7 +198,7 @@ public class TestDsimIntegration {
         assertEquals(networkBikes ? "dsim" : "qsim", config.controller().getMobsim());
         assertEquals(networkBikes, config.transit().isUsingTransitInMobsim());
         assertEquals(!networkBikes, EqasimConfigGroup.get(config).getUseScheduleBasedTransport());
-        assertEquals(networkBikes, config.routing().getNetworkModes().contains("bike"));
+        assertEquals(networkBikes || exportNetworkBikes, config.routing().getNetworkModes().contains("bike"));
         assertEquals(QSimConfigGroup.LinkDynamics.SeepageQ, config.qsim().getLinkDynamics());
         config.controller().setMobsim("qsim");
         config.qsim().setMainModes(Set.of("car", "bike"));
@@ -211,6 +218,18 @@ public class TestDsimIntegration {
         config.transit().setVehiclesFile(folder.resolve("output_transitVehicles.xml.gz").toString());
         var runtime = new org.eqasim.switzerland.ch_cmdp.runtime.SimulationRuntime(config, null, false);
         var reloaded = ScenarioUtils.loadScenario(config);
+        var bikePerson = reloaded.getPopulation().getPersons().get(Id.createPersonId("bike"));
+        for (var plan : bikePerson.getPlans()) for (var leg : TripStructureUtils.getLegs(plan)) {
+            if (!leg.getMode().equals("bike")) continue;
+            assertEquals(networkBikes || exportNetworkBikes,
+                    leg.getRoute() instanceof org.matsim.core.population.routes.NetworkRoute);
+            if (leg.getRoute() instanceof org.matsim.core.population.routes.NetworkRoute route) {
+                assertNotNull(reloaded.getNetwork().getLinks().get(route.getStartLinkId()));
+                assertNotNull(reloaded.getNetwork().getLinks().get(route.getEndLinkId()));
+                assertTrue(route.getLinkIds().stream().allMatch(id -> reloaded.getNetwork().getLinks().containsKey(id)
+                        && !DsimBikeNetworkAdapter.isBikeLink(id)));
+            }
+        }
         assertEquals(6, reloaded.getNetwork().getLinks().size());
         assertFalse(reloaded.getNetwork().getLinks().keySet().stream().anyMatch(DsimBikeNetworkAdapter::isBikeLink));
         assertEquals("road metadata", reloaded.getNetwork().getLinks().get(Id.createLinkId("l1")).getAttributes().getAttribute("sourceMetadata"));
@@ -277,6 +296,10 @@ public class TestDsimIntegration {
     private record Prepared(Scenario scenario, org.eqasim.switzerland.ch_cmdp.runtime.SimulationRuntime runtime) { }
 
     private Prepared prepareScenario(int threads, boolean networkBikes, boolean restartTest) throws Exception {
+        return prepareScenario(threads, networkBikes, restartTest, false);
+    }
+
+    private Prepared prepareScenario(int threads, boolean networkBikes, boolean restartTest, boolean exportNetworkBikes) throws Exception {
         var config = ConfigUtils.createConfig(new EqasimConfigGroup());
         config.controller().setOutputDirectory(temp.newFolder("run" + threads).toString());
         config.controller().setLastIteration(1);
@@ -300,7 +323,7 @@ public class TestDsimIntegration {
             config.controller().setCompressionType(org.matsim.core.config.groups.ControllerConfigGroup.CompressionType.gzip);
             config.controller().setMobsim(networkBikes ? "dsim" : "qsim");
             if (networkBikes) config.routing().removeTeleportedModeParams("bike");
-            else {
+            else if (!exportNetworkBikes) {
                 config.routing().setNetworkModes(Set.of("car"));
                 config.qsim().setMainModes(Set.of("car"));
             }
@@ -352,6 +375,12 @@ public class TestDsimIntegration {
             person.addPlan(plan); scenario.getPopulation().addPerson(person);
         }
         if (restartTest) {
+            if (exportNetworkBikes) {
+                var person = scenario.getPopulation().getPersons().get(Id.createPersonId("bike"));
+                var alternative = pf.createPlan();
+                org.matsim.core.population.PopulationUtils.copyFromTo(person.getSelectedPlan(), alternative);
+                person.addPlan(alternative);
+            }
             var type = scenario.getTransitVehicles().getFactory().createVehicleType(
                     Id.create("bus", org.matsim.vehicles.VehicleType.class));
             type.setNetworkMode("car");

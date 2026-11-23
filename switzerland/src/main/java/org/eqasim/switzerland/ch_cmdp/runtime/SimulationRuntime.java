@@ -33,6 +33,7 @@ public final class SimulationRuntime implements ShutdownListener {
     private DsimBikeNetworkRestoration bikeLayer;
     private final Map<org.matsim.vehicles.VehicleType, CapacityChange> pcu = new IdentityHashMap<>();
     private boolean restored;
+    private Controler controller;
 
     public static boolean teleportBike(CommandLine cmd) throws CommandLine.ConfigurationException {
         String value = cmd.getOption(TELEPORT_BIKE_OPTION).orElse("false");
@@ -124,6 +125,7 @@ public final class SimulationRuntime implements ShutdownListener {
 
     /** Install one final-export boundary shared by scenario cleanup and engine adaptations. */
     public void install(Controler controller) {
+        this.controller = controller;
         controller.addOverridingModule(AttributeRestoringDumpDataAtEnd.module(this::postprocess,
                 () -> writeExportConfig(controller), this));
     }
@@ -153,11 +155,19 @@ public final class SimulationRuntime implements ShutdownListener {
         });
     }
 
-    /** Let the next run prepare compatible routes when switching back between teleportation and network routing. */
+    /** Export usable network-bike trips when teleportation was only a temporary runtime adaptation. */
     private void prepareBikeRoutesForExport() {
         Config target = export == null ? config : export;
-        if (target.routing().getNetworkModes().contains(TransportMode.bike)
-                != config.routing().getNetworkModes().contains(TransportMode.bike)) invalidateBikeRoutes();
+        boolean targetNetwork = target.routing().getNetworkModes().contains(TransportMode.bike);
+        boolean runtimeNetwork = config.routing().getNetworkModes().contains(TransportMode.bike);
+        if (targetNetwork && !runtimeNetwork) {
+            ExportBikeRouting.run(scenario, target, () -> {
+                if (controller == null) throw new IllegalStateException("Install SimulationRuntime before exporting bike routes");
+                return controller.getInjector();
+            });
+        } else if (!targetNetwork && runtimeNetwork) {
+            invalidateBikeRoutes();
+        }
     }
 
     /** The delegate must keep DSim's writer flags; publish the prepared baseline configs after it completes. */
