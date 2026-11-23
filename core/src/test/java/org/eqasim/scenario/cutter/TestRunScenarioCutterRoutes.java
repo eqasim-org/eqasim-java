@@ -7,6 +7,8 @@ import java.util.List;
 import java.util.Set;
 
 import org.eqasim.core.components.transit.departure.DepartureFinder;
+import org.eqasim.core.components.config.EqasimConfigGroup;
+import org.eqasim.core.components.traffic.EqasimTrafficModule;
 import org.eqasim.core.scenario.cutter.RunScenarioCutter;
 import org.eqasim.core.scenario.cutter.ScenarioWriter;
 import org.eqasim.core.simulation.EqasimConfigurator;
@@ -45,9 +47,14 @@ public class TestRunScenarioCutterRoutes {
     /** Exercise MATSim injection and the actual CLI without unrelated mode-choice datasets. */
     public static class MinimalConfigurator extends EqasimConfigurator {
         public MinimalConfigurator(CommandLine commandLine) { super(commandLine); }
-        @Override public void updateConfig(Config config) { }
+        @Override public void updateConfig(Config config) {
+            if (config.routing().getNetworkModes().contains("bike")) ConfigUtils.addOrGetModule(config, EqasimConfigGroup.class);
+        }
         @Override public void configureScenario(Scenario scenario) { }
         @Override public void configureController(Controler controller) {
+            if (controller.getConfig().routing().getNetworkModes().contains("bike")) {
+                controller.addOverridingModule(new EqasimTrafficModule());
+            }
             controller.addOverridingModule(new AbstractModule() {
                 @Override public void install() {
                     bind(DepartureFinder.class).toInstance((r, a, e, t) -> {
@@ -63,6 +70,14 @@ public class TestRunScenarioCutterRoutes {
     }
 
     @Test public void skipRoutingWritesValidRoutesAndRepeatedCutPreservesThem() throws Exception {
+        cutAndReload("car");
+    }
+
+    @Test public void missingBikeRouteIsPreparedBeforeValidationEvenWhenFinalRoutingIsSkipped() throws Exception {
+        cutAndReload("bike");
+    }
+
+    private void cutAndReload(String mode) throws Exception {
         Path input = temporary.newFolder("input").toPath();
         Path shape = input.resolve("extent.gpkg");
         writeShape(shape);
@@ -71,6 +86,11 @@ public class TestRunScenarioCutterRoutes {
         config.routing().getOrCreateModeRoutingParams("outside").setTeleportedModeSpeed(1000.0);
         config.routing().getOrCreateModeRoutingParams("walk").setTeleportedModeSpeed(1.0);
         config.qsim().setVehiclesSource(org.matsim.core.config.groups.QSimConfigGroup.VehiclesSource.fromVehiclesData);
+        if (mode.equals("bike")) {
+            config.routing().setNetworkModes(List.of("car", "bike"));
+            config.routing().removeTeleportedModeParams("bike");
+            config.qsim().setMainModes(List.of("car", "bike"));
+        }
         config.network().setInputFile("network.xml.gz"); config.plans().setInputFile("population.xml.gz");
         config.facilities().setInputFile("facilities.xml.gz"); config.vehicles().setVehiclesFile("vehicles.xml.gz");
         config.transit().setVehiclesFile("transit_vehicles.xml.gz");
@@ -91,7 +111,7 @@ public class TestRunScenarioCutterRoutes {
                         network.getNodes().get(Id.createNodeId(reverse ? i + 1 : i)),
                         network.getNodes().get(Id.createNodeId(reverse ? i : i + 1)));
                 link.setLength(xs[i + 1] - xs[i]); link.setFreespeed(10); link.setCapacity(1000);
-                link.setNumberOfLanes(1); link.setAllowedModes(Set.of("car")); network.addLink(link);
+                link.setNumberOfLanes(1); link.setAllowedModes(Set.of("car", "bike")); network.addLink(link);
             }
         }
         var person = scenario.getPopulation().getFactory().createPerson(Id.createPersonId("person"));
@@ -106,16 +126,17 @@ public class TestRunScenarioCutterRoutes {
             activity.setFacilityId(facility.getId());
             if (origin) {
                 activity.setEndTime(100); plan.addActivity(activity);
-                plan.addLeg(walk(100, 200, 0, 0));
+                plan.addLeg(walk(100, 200, 0, 0, mode));
                 plan.addActivity(interaction(100, 0, 300));
-                var car = PopulationUtils.createLeg("car"); car.setRoutingMode("car");
+                var car = PopulationUtils.createLeg(mode); car.setRoutingMode(mode);
                 car.setDepartureTime(300); car.setTravelTime(2000);
                 var route = (NetworkRoute) new LinkNetworkRouteFactory().createRoute(Id.createLinkId(0), Id.createLinkId(2));
                 route.setLinkIds(Id.createLinkId(0), List.of(Id.createLinkId(1)), Id.createLinkId(2));
                 route.setVehicleId(Id.createVehicleId("vehicle")); route.setDistance(19800); route.setTravelTime(2000);
-                car.setRoute(route); plan.addLeg(car);
+                if (!mode.equals("bike")) car.setRoute(route);
+                plan.addLeg(car);
                 plan.addActivity(interaction(19900, 2, 2300));
-                plan.addLeg(walk(2300, 200, 2, 2));
+                plan.addLeg(walk(2300, 200, 2, 2, mode));
             } else plan.addActivity(activity);
         }
         person.addPlan(plan); scenario.getPopulation().addPerson(person);
@@ -123,10 +144,11 @@ public class TestRunScenarioCutterRoutes {
         selected.getAttributes().putAttribute("selected-plan-marker", "preserved");
         person.addPlan(selected); person.setSelectedPlan(selected);
         var type = VehicleUtils.createVehicleType(Id.create("car", org.matsim.vehicles.VehicleType.class));
-        type.setNetworkMode("car"); scenario.getVehicles().addVehicleType(type);
+        type.setNetworkMode(mode); scenario.getVehicles().addVehicleType(type);
         scenario.getVehicles().addVehicle(VehicleUtils.createVehicle(Id.createVehicleId("vehicle"), type));
-        VehicleUtils.insertVehicleIdsIntoAttributes(person, java.util.Map.of("car", Id.createVehicleId("vehicle")));
+        VehicleUtils.insertVehicleIdsIntoAttributes(person, java.util.Map.of(mode, Id.createVehicleId("vehicle")));
         new ScenarioWriter(config, scenario, "").run(input.toFile());
+        Double bikeDeparture = null;
         for (String outputName : List.of("first", "second", "rerouted")) {
             Path output = temporary.getRoot().toPath().resolve(outputName);
             RunScenarioCutter.main(new String[] {"--config-path", input.resolve("config.xml").toString(),
@@ -138,7 +160,20 @@ public class TestRunScenarioCutterRoutes {
             assertEquals("preserved", reloaded.getPopulation().getPersons().get(person.getId()).getSelectedPlan()
                     .getAttributes().getAttribute("selected-plan-marker"));
             if (outputName.equals("rerouted")) {
-                assertTrue(elements.stream().anyMatch(e -> e instanceof Leg leg && leg.getMode().equals("car")));
+                assertTrue(elements.stream().anyMatch(e -> e instanceof Leg leg && leg.getMode().equals(mode)
+                        && leg.getRoute() instanceof NetworkRoute));
+                continue;
+            }
+            if (mode.equals("bike")) {
+                var bike = elements.stream().filter(e -> e instanceof Leg leg && leg.getMode().equals("bike"))
+                        .map(e -> (Leg) e).findFirst().orElseThrow();
+                assertTrue(bike.getRoute() instanceof NetworkRoute);
+                assertEquals(List.of(Id.createLinkId(1)), ((NetworkRoute) bike.getRoute()).getLinkIds());
+                assertEquals(Id.createVehicleId("vehicle"), ((NetworkRoute) bike.getRoute()).getVehicleId());
+                assertTrue(bike.getDepartureTime().seconds() >= 100);
+                if (bikeDeparture == null) bikeDeparture = bike.getDepartureTime().seconds();
+                else assertEquals(bikeDeparture, bike.getDepartureTime().seconds(), 0);
+                input = output;
                 continue;
             }
             assertEquals(7, elements.size());
@@ -159,8 +194,8 @@ public class TestRunScenarioCutterRoutes {
         a.setEndTime(end); a.setMaximumDuration(0); return a;
     }
 
-    private Leg walk(double departure, double duration, int start, int end) {
-        var leg = PopulationUtils.createLeg("walk"); leg.setRoutingMode("car");
+    private Leg walk(double departure, double duration, int start, int end, String mode) {
+        var leg = PopulationUtils.createLeg("walk"); leg.setRoutingMode(mode);
         leg.setDepartureTime(departure); leg.setTravelTime(duration);
         var route = RouteUtils.createGenericRouteImpl(Id.createLinkId(start), Id.createLinkId(end));
         route.setDistance(200); route.setTravelTime(duration); leg.setRoute(route); return leg;

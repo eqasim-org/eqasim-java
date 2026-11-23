@@ -22,6 +22,7 @@ import org.eqasim.core.scenario.cutter.population.CleanHouseholds;
 import org.eqasim.core.scenario.cutter.population.CleanVehicles;
 import org.eqasim.core.scenario.cutter.population.PopulationCutter;
 import org.eqasim.core.scenario.cutter.population.PopulationCutterModule;
+import org.eqasim.core.scenario.cutter.population.MissingBikeRoutes;
 import org.eqasim.core.scenario.cutter.population.RemoveEmptyPlans;
 import org.eqasim.core.scenario.cutter.transit.DefaultStopSequenceCrossingPointFinder;
 import org.eqasim.core.scenario.cutter.transit.StopSequenceCrossingPointFinder;
@@ -97,7 +98,8 @@ public class RunScenarioCutter {
 
 		// Check validity before cutting
 		ScenarioValidator scenarioValidator = new ScenarioValidator();
-		scenarioValidator.checkScenario(scenario);
+		boolean repairBikeRoutes = MissingBikeRoutes.hasMissingRoutes(scenario);
+		if (!repairBikeRoutes) scenarioValidator.checkScenario(scenario);
 		LinkRegionClassifier.classify(scenario.getNetwork(), extent);
 
 		// Prepare road network
@@ -116,6 +118,12 @@ public class RunScenarioCutter {
 				.addOverridingModule(new CutterTravelTimeModule(eventData.getTravelTime())) //
 				.addOverridingModule(new TimeInterpretationModule()) //
 				.build();
+
+		// Repair only missing bike routes using the same routing services that the cutter already loads.
+		if (repairBikeRoutes) {
+			MissingBikeRoutes.run(scenario, numberOfThreads, populationCutterInjector.getProvider(MissingBikeRoutes.Worker.class));
+			scenarioValidator.checkScenario(scenario);
+		}
 
 		PopulationCutter populationCutter = populationCutterInjector.getInstance(PopulationCutter.class);
 		populationCutter.run(scenario.getPopulation());

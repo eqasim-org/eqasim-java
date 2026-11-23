@@ -28,6 +28,13 @@ rebuilding and routing its network.
   than moved to the centre of the nearest road link.
 
 Input plans must already be routed and contain departure/travel times, as
-required to locate and time crossings. The cutter processes the population even
+required to locate and time crossings. For bikes only, when `bike` is included
+in both `qsim.mainModes` and `routing.networkModes`, missing bike routes (including
+old teleported routes) are prepared before validation and cutting. This uses
+the configured bike travel time and disutility from `components.traffic.bike`.
+Complete bike trips and other modes are left untouched. This preparation also
+runs with `--skip-routing true`, since it is needed to locate crossings.
+
+The cutter processes the population even
 with `--skip-routing true`; this flag skips only final routing. The output is
 validated in both modes.
