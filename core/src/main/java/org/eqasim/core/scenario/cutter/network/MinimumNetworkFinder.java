@@ -18,6 +18,7 @@ import org.matsim.api.core.v01.network.Link;
 import org.matsim.api.core.v01.network.Network;
 import org.matsim.core.network.NetworkUtils;
 import org.matsim.core.network.algorithms.TransportModeNetworkFilter;
+import org.matsim.core.network.turnRestrictions.DisallowedNextLinksUtils;
 import org.matsim.core.router.costcalculators.OnlyTimeDependentTravelDisutility;
 import org.matsim.core.router.speedy.SpeedyALTFactory;
 import org.matsim.core.router.util.LeastCostPathCalculator;
@@ -29,6 +30,8 @@ import org.matsim.vehicles.VehicleUtils;
 
 public class MinimumNetworkFinder {
     private Link referenceLink;
+    private String referenceMode;
+    private Set<Id<Link>> referenceConnections = Set.of();
     private final Coord interiorPoint;
     private final RoadNetwork network;
     private final int numberOfThreads;
@@ -48,20 +51,22 @@ public class MinimumNetworkFinder {
 
     public Set<Id<Link>> run(Set<Id<Link>> linkIds, String mode) throws InterruptedException {
         if (linkIds.isEmpty()) return Set.of();
-        referenceLinkShouldContainMode(mode);
         for (Id<Link> id : linkIds) {
             Link link = network.getLinks().get(id);
             if (link == null || !link.getAllowedModes().contains(mode)) {
                 throw new IllegalArgumentException("Required link " + id + " is missing or does not allow mode " + mode);
             }
         }
+        referenceLinkShouldContainMode(mode);
         // A vehicle argument alone does not enforce allowedModes in the path calculator.
         Network modeNetwork = NetworkUtils.createNetwork();
         new TransportModeNetworkFilter(network).filter(modeNetwork, Set.of(mode));
+        DisallowedNextLinksUtils.clean(modeNetwork);
         Link reference = modeNetwork.getLinks().get(referenceLink.getId());
         Iterator<Id<Link>> iterator = linkIds.iterator();
         Set<Id<Link>> minimum = Collections.synchronizedSet(new HashSet<>(linkIds));
         minimum.add(reference.getId());
+        minimum.addAll(referenceConnections);
         var failure = new AtomicReference<Throwable>();
         var factory = new SpeedyALTFactory();
         var threads = new ArrayList<Thread>();
@@ -167,13 +172,18 @@ public class MinimumNetworkFinder {
         }
     }
 
-    /** Terminals cannot serve as the reference for ordinary links' two-direction connectivity. */
+    /** Choose a reference inside the legal-turn core, where connecting paths cannot strand turn history. */
     public void referenceLinkShouldContainMode(String mode) {
-        if (referenceLink != null && referenceLink.getAllowedModes().contains(mode)
-                && BorderEndpointRole.of(referenceLink) == BorderEndpointRole.ORDINARY) return;
+        if (mode.equals(referenceMode)) return;
+        var connectivity = TerminalNetworkConnectivity.inspect(network, mode);
+        // Rare networks can carry pending multi-link restrictions on every possible reference.
+        // Retain their whole legal core so connecting paths can resolve that history inside it.
+        referenceConnections = connectivity.referenceLinks().isEmpty() ? connectivity.coreLinks() : Set.of();
+        var references = referenceConnections.isEmpty() ? connectivity.referenceLinks() : referenceConnections;
         referenceLink = network.getLinks().values().stream()
-                .filter(link -> link.getAllowedModes().contains(mode) && BorderEndpointRole.of(link) == BorderEndpointRole.ORDINARY)
+                .filter(link -> references.contains(link.getId()))
                 .min(java.util.Comparator.comparingDouble(link -> CoordUtils.calcEuclideanDistance(interiorPoint, link.getCoord())))
-                .orElseThrow(() -> new IllegalStateException("No ordinary reference link supports mode " + mode));
+                .orElseThrow(() -> new IllegalStateException("No ordinary reference link in the turn-aware connected core for mode " + mode));
+        referenceMode = mode;
     }
 }

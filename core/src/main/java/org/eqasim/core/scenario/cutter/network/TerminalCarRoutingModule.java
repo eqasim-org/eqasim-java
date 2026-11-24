@@ -24,6 +24,16 @@ import com.google.inject.name.Named;
 /** Use normal MATSim routing with terminal-aware connectivity validation, without changing the config. */
 public final class TerminalCarRoutingModule extends AbstractModule {
     private static final String NETWORK = "eqasim:cutter:terminalCarNetwork";
+    private final boolean requireOrdinaryConnectivity;
+
+    public TerminalCarRoutingModule() { this(true); }
+
+    private TerminalCarRoutingModule(boolean requireOrdinaryConnectivity) {
+        this.requireOrdinaryConnectivity = requireOrdinaryConnectivity;
+    }
+
+    /** Input may contain unused disconnected branches; the cutter must validate its required anchors and output. */
+    public static TerminalCarRoutingModule forInputNetwork() { return new TerminalCarRoutingModule(false); }
 
     public static boolean isRequired(Network network) {
         return network.getLinks().values().stream().anyMatch(link -> link.getAllowedModes().contains(TransportMode.car)
@@ -35,8 +45,8 @@ public final class TerminalCarRoutingModule extends AbstractModule {
     @Provides @Singleton @Named(NETWORK)
     Network validatedNetwork(SingleModeNetworksCache networks) {
         Network network = networks.getOrCreateSingleModeNetwork(TransportMode.car);
-        Network core = TerminalNetworkConnectivity.ordinaryCore(network, TransportMode.car);
-        var valid = TerminalNetworkConnectivity.retainedLinks(network, core, TransportMode.car);
+        var valid = TerminalNetworkConnectivity.retainedLinks(network, TransportMode.car);
+        if (!requireOrdinaryConnectivity) return network;
         var invalid = new HashSet<>(network.getLinks().keySet());
         invalid.removeAll(valid);
         if (!invalid.isEmpty()) {

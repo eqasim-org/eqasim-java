@@ -123,6 +123,18 @@ public class TestRunScenarioCutterRoutes {
             }
         }
         if (terminals) {
+            // Input cleaning belongs to the cutter: an unused outside branch has no legal car return.
+            network.addNode(factory.createNode(Id.createNodeId("unused_dead_end"), new Coord(45000, 1000)));
+            var towardsDeadEnd = factory.createLink(Id.createLinkId("unused_to_dead_end"),
+                    network.getNodes().get(Id.createNodeId(3)), network.getNodes().get(Id.createNodeId("unused_dead_end")));
+            var fromDeadEnd = factory.createLink(Id.createLinkId("unused_from_dead_end"),
+                    network.getNodes().get(Id.createNodeId("unused_dead_end")), network.getNodes().get(Id.createNodeId(3)));
+            for (var link : List.of(towardsDeadEnd, fromDeadEnd)) {
+                link.setAllowedModes(Set.of("car")); link.setLength(25000); link.setFreespeed(10);
+                link.setCapacity(2000); link.setNumberOfLanes(1); network.addLink(link);
+            }
+            org.matsim.core.network.NetworkUtils.getOrCreateDisallowedNextLinks(towardsDeadEnd)
+                    .addDisallowedLinkSequence("car", List.of(fromDeadEnd.getId()));
             network.addNode(factory.createNode(Id.createNodeId("entry"), new Coord(-500, 0)));
             network.addNode(factory.createNode(Id.createNodeId("exit"), new Coord(20500, 0)));
             var entrance = factory.createLink(Id.createLinkId("borderEndpoint:in:123:part"),
@@ -183,6 +195,16 @@ public class TestRunScenarioCutterRoutes {
                     "--skip-routing", Boolean.toString(!outputName.equals("rerouted")),
                     "--eqasim-configurator", MinimalConfigurator.class.getName()});
             var reloaded = ScenarioUtils.loadScenario(ConfigUtils.loadConfig(output.resolve("config.xml").toString()));
+            if (terminals) {
+                assertNull(reloaded.getNetwork().getLinks().get(Id.createLinkId("unused_to_dead_end")));
+                for (String id : List.of("borderEndpoint:in:123:part", "borderEndpoint:out:456:part")) {
+                    var reverse = reloaded.getNetwork().getLinks().get(Id.createLinkId("duplicate:" + id));
+                    assertNotNull(reverse); assertEquals(Set.of("car"), reverse.getAllowedModes());
+                    assertEquals(1, reverse.getFreespeed(), 0); assertEquals(1, reverse.getCapacity(), 0);
+                }
+                assertEquals(2, reloaded.getNetwork().getLinks().keySet().stream()
+                        .filter(id -> id.toString().startsWith("duplicate:borderEndpoint:")).count());
+            }
             var elements = reloaded.getPopulation().getPersons().get(person.getId()).getSelectedPlan().getPlanElements();
             assertEquals("preserved", reloaded.getPopulation().getPersons().get(person.getId()).getSelectedPlan()
                     .getAttributes().getAttribute("selected-plan-marker"));

@@ -15,6 +15,8 @@ import org.eqasim.core.scenario.cutter.extent.ShapeScenarioExtent;
 import org.eqasim.core.scenario.cutter.facilities.CleanHomeFacilities;
 import org.eqasim.core.scenario.cutter.facilities.FacilitiesCutter;
 import org.eqasim.core.scenario.cutter.network.MinimumNetworkFinder;
+import org.eqasim.core.scenario.cutter.network.CutterRouteValidator;
+import org.eqasim.core.scenario.cutter.network.BorderEndpointDuplicator;
 import org.eqasim.core.scenario.cutter.network.NetworkCutter;
 import org.eqasim.core.scenario.cutter.network.RoadNetwork;
 import org.eqasim.core.scenario.cutter.network.TerminalCarRoutingModule;
@@ -101,6 +103,10 @@ public class RunScenarioCutter {
 		ScenarioValidator scenarioValidator = new ScenarioValidator();
 		boolean repairBikeRoutes = MissingBikeRoutes.hasMissingRoutes(scenario);
 		if (!repairBikeRoutes) scenarioValidator.checkScenario(scenario);
+		// Add slow reverse connectors before constructing routing copies or selecting connecting roads.
+		int duplicatedBorderLinks = BorderEndpointDuplicator.run(scenario.getNetwork());
+		org.apache.logging.log4j.LogManager.getLogger(RunScenarioCutter.class)
+				.info("Added {} reverse border connectors (1 m/s, 1 vehicle/hour)", duplicatedBorderLinks);
 		LinkRegionClassifier.classify(scenario.getNetwork(), extent);
 
 		// Prepare road network
@@ -118,8 +124,9 @@ public class RunScenarioCutter {
 						new PopulationCutterModule(extent, numberOfThreads, 64, eventData.getLinkTimingRegistry())) //
 				.addOverridingModule(new CutterTravelTimeModule(eventData.getTravelTime())) //
 				.addOverridingModule(new TimeInterpretationModule());
-		if (TerminalCarRoutingModule.isRequired(scenario.getNetwork())) {
-			populationCutterBuilder.addOverridingModule(new TerminalCarRoutingModule());
+		if (scenario.getNetwork().getLinks().values().stream().anyMatch(BorderEndpointDuplicator::isConnector)) {
+			// The uncut input may still have unused disconnected branches that the cutter will remove.
+			populationCutterBuilder.addOverridingModule(TerminalCarRoutingModule.forInputNetwork());
 		}
 		Injector populationCutterInjector = populationCutterBuilder.build();
 
@@ -188,14 +195,12 @@ public class RunScenarioCutter {
 					.addOverridingModule(new PopulationRouterModule(numberOfThreads, 100, true))
 					.addOverridingModule(new CutterTravelTimeModule(eventData.getTravelTime()))
 					.addOverridingModule(new TimeInterpretationModule());
-			if (TerminalCarRoutingModule.isRequired(scenario.getNetwork())) {
-				routingBuilder.addOverridingModule(new TerminalCarRoutingModule());
-			}
 			Injector routingInjector = routingBuilder.build();
 			PopulationRouter router = routingInjector.getInstance(PopulationRouter.class);
 			router.run(scenario.getPopulation());
 		}
 		// Also validate preserved routes when no routing was requested.
+		CutterRouteValidator.check(scenario, modes);
 		scenarioValidator.checkScenario(scenario);
 
 		// Write scenario

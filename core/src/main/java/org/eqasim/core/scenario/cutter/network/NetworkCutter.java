@@ -20,6 +20,7 @@ import org.matsim.api.core.v01.population.Plan;
 import org.matsim.api.core.v01.population.PlanElement;
 import org.matsim.api.core.v01.population.Route;
 import org.matsim.core.population.routes.NetworkRoute;
+import org.matsim.core.network.turnRestrictions.DisallowedNextLinksUtils;
 import org.matsim.facilities.ActivityFacility;
 import org.matsim.pt.PtConstants;
 import org.matsim.pt.transitSchedule.api.TransitLine;
@@ -31,6 +32,7 @@ public class NetworkCutter {
 
 	private final MinimumNetworkFinder minimumNetworkFinder;
 	private final Scenario scenario;
+	private final java.util.Map<String, Set<Id<Link>>> requiredPerMode = new HashMap<>();
 
 	public NetworkCutter(Scenario scenario, MinimumNetworkFinder minimumNetworkFinder) {
 		this.minimumNetworkFinder = minimumNetworkFinder;
@@ -43,6 +45,7 @@ public class NetworkCutter {
 
 	public void run(Network network, Set<String> modes) throws InterruptedException {
 		log.info("Cutting the network ...");
+		requiredPerMode.clear();
 
 		int originalNumberOfLinks = network.getLinks().size();
 		int originalNumberOfNodes = network.getNodes().size();
@@ -131,12 +134,14 @@ public class NetworkCutter {
 				}
 			}
 			allRetainedLinkIds.addAll(minimumNetworkFinder.run(requiredModeLinkIds, mode));
+			requiredPerMode.put(mode, Set.copyOf(requiredModeLinkIds));
 		}
 
 		// Note that this means, that public transit lines CANNOT change their routes in
 		// the simulation if this is desired (at least not outside of the scenario
 		// extent).
 
+		BorderEndpointDuplicator.retainPairs(network, allRetainedLinkIds);
 		Set<Id<Node>> allRetainedNodeIds = new HashSet<>();
 
 		for (Id<Link> linkId : allRetainedLinkIds) {
@@ -171,8 +176,26 @@ public class NetworkCutter {
 			}
 
 			// Sources and sinks do not belong to the strongly connected core by design.
-			Network subNetwork = TerminalNetworkConnectivity.ordinaryCore(network, mode);
-			retainedPerMode.put(mode, TerminalNetworkConnectivity.retainedLinks(network, subNetwork, mode));
+			var connectivity = TerminalNetworkConnectivity.analyze(network, mode);
+			var disconnectedRequired = new HashSet<>(requiredPerMode.getOrDefault(mode, Set.of()));
+			// Duplicated border links must satisfy standard two-way connectivity, never silently lose car.
+			if (TransportMode.car.equals(mode)) {
+				for (Link link : network.getLinks().values()) {
+					if (BorderEndpointDuplicator.isConnector(link) && BorderEndpointDuplicator.hasReverseDuplicate(link)) {
+						disconnectedRequired.add(link.getId());
+						disconnectedRequired.add(BorderEndpointDuplicator.duplicateId(link));
+					}
+				}
+			}
+			disconnectedRequired.removeAll(connectivity.retainedLinks());
+			if (!disconnectedRequired.isEmpty()) {
+				throw new IllegalStateException("Cut network disconnects required links for mode " + mode
+						+ " with turn restrictions: " + disconnectedRequired.stream().sorted().limit(10).toList()
+						+ "; cannot remove their mode or write an incomplete scenario");
+			}
+			retainedPerMode.put(mode, connectivity.retainedLinks());
+			log.info("Connectivity for {}: {} ordinary core links, {} terminal/corridor links retained (turn-aware)",
+					mode, connectivity.coreLinks().size(), connectivity.retainedLinks().size() - connectivity.coreLinks().size());
 		}
 
 		// Validate every mode first, so a failing terminal cannot leave half-applied mode changes.
@@ -186,6 +209,8 @@ public class NetworkCutter {
 				}
 			}
 		}
+		// Prune only restriction sequences made irrelevant by removed links/modes; valid restrictions survive.
+		DisallowedNextLinksUtils.clean(network);
 	}
 
 }
