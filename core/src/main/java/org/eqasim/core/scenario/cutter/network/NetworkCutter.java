@@ -2,6 +2,7 @@ package org.eqasim.core.scenario.cutter.network;
 
 import java.util.HashSet;
 import java.util.Set;
+import java.util.HashMap;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -18,8 +19,6 @@ import org.matsim.api.core.v01.population.Person;
 import org.matsim.api.core.v01.population.Plan;
 import org.matsim.api.core.v01.population.PlanElement;
 import org.matsim.api.core.v01.population.Route;
-import org.matsim.core.network.NetworkUtils;
-import org.matsim.core.network.algorithms.TransportModeNetworkFilter;
 import org.matsim.core.population.routes.NetworkRoute;
 import org.matsim.facilities.ActivityFacility;
 import org.matsim.pt.PtConstants;
@@ -50,14 +49,17 @@ public class NetworkCutter {
 
 		// Collect all links that within the area
 		Set<Id<Link>> retainedLinkIds = new HashSet<>();
+		Set<Id<Link>> requiredLinkIds = new HashSet<>();
 
 		for (Link link : network.getLinks().values()) {
 			if (LinkRegionClassifier.isInside(link)) {
 				retainedLinkIds.add(link.getId());
+				requiredLinkIds.add(link.getId());
 			}
 
 			if (link.getId().toString().contains("outside")) {
 				retainedLinkIds.add(link.getId());
+				requiredLinkIds.add(link.getId());
 			}
 		}
 
@@ -70,6 +72,7 @@ public class NetworkCutter {
 
 						if (!activity.getType().equals(PtConstants.TRANSIT_ACTIVITY_TYPE)) {
 							retainedLinkIds.add(activity.getLinkId());
+							requiredLinkIds.add(activity.getLinkId());
 						}
 					} else {
 						Leg leg = (Leg) element;
@@ -100,35 +103,34 @@ public class NetworkCutter {
 
 		for (TransitStopFacility facility : scenario.getTransitSchedule().getFacilities().values()) {
 			retainedLinkIds.add(facility.getLinkId());
+			requiredLinkIds.add(facility.getLinkId());
 		}
 
 		// Collect all facilities
 		for (ActivityFacility facility : scenario.getActivityFacilities().getFacilities().values()) {
 			retainedLinkIds.add(facility.getLinkId());
+			requiredLinkIds.add(facility.getLinkId());
 		}
 
-		// Further processing is needed for the population links, because it may be the
-		// case that an agent is using "walk" in the given population, whereas he may
-		// change this decision in the simulation. Then, we still need to make sure that
-		// his trips can be performed with "car". Technically, this means that we define
-		// a common point (e.g. a link around Bellevue) and make sure that there exists
-		// a route from all retained links to this point and that all retained links can
-		// be reached by this reference point.
+		// Ordinary activity/facility anchors need both directions to the reference network,
+		// including for potential mode changes. Entrances need only the outward direction;
+		// exits need only the inward direction. Route interiors are already retained.
 
 		Set<Id<Link>> allRetainedLinkIds = new HashSet<>();
 		allRetainedLinkIds.addAll(retainedLinkIds);
 
 		for (String mode : modes) {
 			log.info("\t Finding the minimum network for mode " + mode + " ...");
-			minimumNetworkFinder.referenceLinkShouldContainMode(mode);
 
-			Set<Id<Link>> retainedModeLinkIds = new HashSet<>();
-			for (Id<Link> linkId : retainedLinkIds) {
+			Set<Id<Link>> requiredModeLinkIds = new HashSet<>();
+			// Route interiors must be retained, but are not independent departure/arrival anchors.
+			// In particular, a source/sink's connecting road need not support the reverse journey.
+			for (Id<Link> linkId : requiredLinkIds) {
 				if (network.getLinks().get(linkId).getAllowedModes().contains(mode)) {
-					retainedModeLinkIds.add(linkId);
+					requiredModeLinkIds.add(linkId);
 				}
 			}
-			allRetainedLinkIds.addAll(minimumNetworkFinder.run(retainedModeLinkIds, mode));
+			allRetainedLinkIds.addAll(minimumNetworkFinder.run(requiredModeLinkIds, mode));
 		}
 
 		// Note that this means, that public transit lines CANNOT change their routes in
@@ -162,18 +164,22 @@ public class NetworkCutter {
 	}
 
 	public void keepLargestConnectedPartPerMode(Network network, Set<String> modes) {
+		var retainedPerMode = new HashMap<String, Set<Id<Link>>>();
 		for (String mode : modes) {
-			Network subNetwork = NetworkUtils.createNetwork();
-			new TransportModeNetworkFilter(network).filter(subNetwork, Set.of(mode));
-
-			if (subNetwork.getLinks().isEmpty()) {
+			if (network.getLinks().values().stream().noneMatch(link -> link.getAllowedModes().contains(mode))) {
 				continue;
 			}
 
-			NetworkUtils.cleanNetwork(subNetwork, Set.of(mode));
+			// Sources and sinks do not belong to the strongly connected core by design.
+			Network subNetwork = TerminalNetworkConnectivity.ordinaryCore(network, mode);
+			retainedPerMode.put(mode, TerminalNetworkConnectivity.retainedLinks(network, subNetwork, mode));
+		}
 
+		// Validate every mode first, so a failing terminal cannot leave half-applied mode changes.
+		for (var entry : retainedPerMode.entrySet()) {
+			String mode = entry.getKey();
 			for (Link link : network.getLinks().values()) {
-				if (link.getAllowedModes().contains(mode) && !subNetwork.getLinks().containsKey(link.getId())) {
+				if (link.getAllowedModes().contains(mode) && !entry.getValue().contains(link.getId())) {
 					Set<String> updated = new HashSet<>(link.getAllowedModes());
 					updated.remove(mode);
 					link.setAllowedModes(updated);

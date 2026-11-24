@@ -17,6 +17,7 @@ import org.eqasim.core.scenario.cutter.facilities.FacilitiesCutter;
 import org.eqasim.core.scenario.cutter.network.MinimumNetworkFinder;
 import org.eqasim.core.scenario.cutter.network.NetworkCutter;
 import org.eqasim.core.scenario.cutter.network.RoadNetwork;
+import org.eqasim.core.scenario.cutter.network.TerminalCarRoutingModule;
 import org.eqasim.core.scenario.cutter.outside.OutsideActivityAdapter;
 import org.eqasim.core.scenario.cutter.population.CleanHouseholds;
 import org.eqasim.core.scenario.cutter.population.CleanVehicles;
@@ -112,12 +113,15 @@ public class RunScenarioCutter {
 
 		// Cut population
 		// TODO Check if we can remove stuff
-		Injector populationCutterInjector = new InjectorBuilder(scenario, configurator) //
+		InjectorBuilder populationCutterBuilder = new InjectorBuilder(scenario, configurator) //
 				.addOverridingModule(
 						new PopulationCutterModule(extent, numberOfThreads, 64, eventData.getLinkTimingRegistry())) //
 				.addOverridingModule(new CutterTravelTimeModule(eventData.getTravelTime())) //
-				.addOverridingModule(new TimeInterpretationModule()) //
-				.build();
+				.addOverridingModule(new TimeInterpretationModule());
+		if (TerminalCarRoutingModule.isRequired(scenario.getNetwork())) {
+			populationCutterBuilder.addOverridingModule(new TerminalCarRoutingModule());
+		}
+		Injector populationCutterInjector = populationCutterBuilder.build();
 
 		// Repair only missing bike routes using the same routing services that the cutter already loads.
 		if (repairBikeRoutes) {
@@ -180,11 +184,14 @@ public class RunScenarioCutter {
 		boolean skipRouting = Boolean.parseBoolean(cmd.getOption("skip-routing").orElse("false"));
 
 		if (!skipRouting) {
-			Injector routingInjector = new InjectorBuilder(scenario, configurator)
+			InjectorBuilder routingBuilder = new InjectorBuilder(scenario, configurator)
 					.addOverridingModule(new PopulationRouterModule(numberOfThreads, 100, true))
 					.addOverridingModule(new CutterTravelTimeModule(eventData.getTravelTime()))
-					.addOverridingModule(new TimeInterpretationModule())
-					.build();
+					.addOverridingModule(new TimeInterpretationModule());
+			if (TerminalCarRoutingModule.isRequired(scenario.getNetwork())) {
+				routingBuilder.addOverridingModule(new TerminalCarRoutingModule());
+			}
+			Injector routingInjector = routingBuilder.build();
 			PopulationRouter router = routingInjector.getInstance(PopulationRouter.class);
 			router.run(scenario.getPopulation());
 		}

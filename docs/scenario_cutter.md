@@ -38,3 +38,24 @@ runs with `--skip-routing true`, since it is needed to locate crossings.
 The cutter processes the population even
 with `--skip-routing true`; this flag skips only final routing. The output is
 validated in both modes.
+
+## One-way border endpoints
+
+Car-only terminal connectors are recognized by their complete XML link ID:
+`borderEndpoint:in:<original_link_id>` is an entrance/source and
+`borderEndpoint:out:<original_link_id>` is an exit/sink. Only the prefix is
+interpreted; suffixes containing colons and the original marker attribute are
+preserved. The marker alone does not specify a direction.
+
+Minimum-network construction requires an entrance to reach the ordinary reference
+network, and an exit to be reachable from it. Ordinary required links retain their
+two-direction requirement. Route-interior links are retained as part of their
+journey rather than treated as additional departure/arrival anchors. Cleaning
+keeps the ordinary strongly connected core and valid directed terminal corridors,
+without creating return links or adding modes.
+
+When terminals are present, the cutter's car router uses the same directional
+connectivity rules instead of requiring sources/sinks to be strongly connected.
+Network consistency checks remain enabled. Unreachable terminals and worker
+failures abort the cut with link, mode and direction diagnostics; partial
+minimum-network results are not used.

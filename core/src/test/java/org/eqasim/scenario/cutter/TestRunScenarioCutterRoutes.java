@@ -77,7 +77,15 @@ public class TestRunScenarioCutterRoutes {
         cutAndReload("bike");
     }
 
+    @Test public void terminalConnectorsSurviveCutReloadAndFinalRouting() throws Exception {
+        cutAndReload("car", true);
+    }
+
     private void cutAndReload(String mode) throws Exception {
+        cutAndReload(mode, false);
+    }
+
+    private void cutAndReload(String mode, boolean terminals) throws Exception {
         Path input = temporary.newFolder("input").toPath();
         Path shape = input.resolve("extent.gpkg");
         writeShape(shape);
@@ -114,19 +122,35 @@ public class TestRunScenarioCutterRoutes {
                 link.setNumberOfLanes(1); link.setAllowedModes(Set.of("car", "bike")); network.addLink(link);
             }
         }
+        if (terminals) {
+            network.addNode(factory.createNode(Id.createNodeId("entry"), new Coord(-500, 0)));
+            network.addNode(factory.createNode(Id.createNodeId("exit"), new Coord(20500, 0)));
+            var entrance = factory.createLink(Id.createLinkId("borderEndpoint:in:123:part"),
+                    network.getNodes().get(Id.createNodeId("entry")), network.getNodes().get(Id.createNodeId(0)));
+            var exit = factory.createLink(Id.createLinkId("borderEndpoint:out:456:part"),
+                    network.getNodes().get(Id.createNodeId(3)), network.getNodes().get(Id.createNodeId("exit")));
+            for (var link : List.of(entrance, exit)) {
+                link.setAllowedModes(Set.of("car")); link.setLength(600); link.setFreespeed(10);
+                link.setCapacity(2000); link.setNumberOfLanes(1); link.getAttributes().putAttribute("borderEndpoint", "true");
+                network.addLink(link);
+            }
+        }
         var person = scenario.getPopulation().getFactory().createPerson(Id.createPersonId("person"));
         var plan = PopulationUtils.createPlan(person);
         for (boolean origin : List.of(true, false)) {
             var facility = scenario.getActivityFacilities().getFactory().createActivityFacility(
                     Id.create(origin ? "origin" : "destination", org.matsim.facilities.ActivityFacility.class),
-                    new Coord(origin ? -100 : 20100, 0), Id.createLinkId(origin ? 0 : 2));
+                    new Coord(origin ? -100 : 20100, 0), terminals ? Id.createLinkId(origin
+                            ? "borderEndpoint:in:123:part" : "borderEndpoint:out:456:part") : Id.createLinkId(origin ? 0 : 2));
             facility.addActivityOption(scenario.getActivityFacilities().getFactory().createActivityOption("outside"));
             scenario.getActivityFacilities().addActivityFacility(facility);
             var activity = PopulationUtils.createActivityFromCoordAndLinkId("outside", facility.getCoord(), facility.getLinkId());
             activity.setFacilityId(facility.getId());
             if (origin) {
                 activity.setEndTime(100); plan.addActivity(activity);
-                plan.addLeg(walk(100, 200, 0, 0, mode));
+                var access = walk(100, 200, 0, 0, mode);
+                access.getRoute().setStartLinkId(facility.getLinkId());
+                plan.addLeg(access);
                 plan.addActivity(interaction(100, 0, 300));
                 var car = PopulationUtils.createLeg(mode); car.setRoutingMode(mode);
                 car.setDepartureTime(300); car.setTravelTime(2000);
@@ -137,7 +161,10 @@ public class TestRunScenarioCutterRoutes {
                 plan.addLeg(car);
                 plan.addActivity(interaction(19900, 2, 2300));
                 plan.addLeg(walk(2300, 200, 2, 2, mode));
-            } else plan.addActivity(activity);
+            } else {
+                ((Leg) plan.getPlanElements().getLast()).getRoute().setEndLinkId(facility.getLinkId());
+                plan.addActivity(activity);
+            }
         }
         person.addPlan(plan); scenario.getPopulation().addPerson(person);
         var selected = PopulationUtils.createPlan(person); PopulationUtils.copyFromTo(plan, selected);
@@ -162,6 +189,13 @@ public class TestRunScenarioCutterRoutes {
             if (outputName.equals("rerouted")) {
                 assertTrue(elements.stream().anyMatch(e -> e instanceof Leg leg && leg.getMode().equals(mode)
                         && leg.getRoute() instanceof NetworkRoute));
+                if (terminals) {
+                    for (String id : List.of("borderEndpoint:in:123:part", "borderEndpoint:out:456:part")) {
+                        var link = reloaded.getNetwork().getLinks().get(Id.createLinkId(id)); assertNotNull(link);
+                        assertEquals(Set.of("car"), link.getAllowedModes());
+                        assertEquals("true", link.getAttributes().getAttribute("borderEndpoint"));
+                    }
+                }
                 continue;
             }
             if (mode.equals("bike")) {
