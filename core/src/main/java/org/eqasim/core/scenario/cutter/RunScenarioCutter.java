@@ -9,6 +9,7 @@ import java.util.Set;
 import java.util.concurrent.ExecutionException;
 
 import org.eqasim.core.misc.InjectorBuilder;
+import org.eqasim.core.components.routing.speedy.MemoryEfficientRoutingModule;
 import org.eqasim.core.scenario.cutter.extent.LinkRegionClassifier;
 import org.eqasim.core.scenario.cutter.extent.ScenarioExtent;
 import org.eqasim.core.scenario.cutter.extent.ShapeScenarioExtent;
@@ -124,6 +125,10 @@ public class RunScenarioCutter {
 						new PopulationCutterModule(extent, numberOfThreads, 64, eventData.getLinkTimingRegistry())) //
 				.addOverridingModule(new CutterTravelTimeModule(eventData.getTravelTime())) //
 				.addOverridingModule(new TimeInterpretationModule());
+		// The optimized backend checks the final turn onto a destination link as well as intermediate turns.
+		if (config.controller().getRoutingAlgorithmType() == org.matsim.core.config.groups.ControllerConfigGroup.RoutingAlgorithmType.SpeedyALT) {
+			populationCutterBuilder.addOverridingModule(new MemoryEfficientRoutingModule());
+		}
 		if (scenario.getNetwork().getLinks().values().stream().anyMatch(BorderEndpointDuplicator::isConnector)) {
 			// The uncut input may still have unused disconnected branches that the cutter will remove.
 			populationCutterBuilder.addOverridingModule(TerminalCarRoutingModule.forInputNetwork());
@@ -195,6 +200,9 @@ public class RunScenarioCutter {
 					.addOverridingModule(new PopulationRouterModule(numberOfThreads, 100, true))
 					.addOverridingModule(new CutterTravelTimeModule(eventData.getTravelTime()))
 					.addOverridingModule(new TimeInterpretationModule());
+			if (config.controller().getRoutingAlgorithmType() == org.matsim.core.config.groups.ControllerConfigGroup.RoutingAlgorithmType.SpeedyALT) {
+				routingBuilder.addOverridingModule(new MemoryEfficientRoutingModule());
+			}
 			Injector routingInjector = routingBuilder.build();
 			PopulationRouter router = routingInjector.getInstance(PopulationRouter.class);
 			router.run(scenario.getPopulation());

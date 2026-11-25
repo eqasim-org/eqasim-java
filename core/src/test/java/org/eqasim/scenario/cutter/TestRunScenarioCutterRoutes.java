@@ -81,11 +81,19 @@ public class TestRunScenarioCutterRoutes {
         cutAndReload("car", true);
     }
 
+    @Test public void finalRoutingUsesLegalOutsideApproachToRestrictedDestination() throws Exception {
+        cutAndReload("car", false, true);
+    }
+
     private void cutAndReload(String mode) throws Exception {
         cutAndReload(mode, false);
     }
 
     private void cutAndReload(String mode, boolean terminals) throws Exception {
+        cutAndReload(mode, terminals, false);
+    }
+
+    private void cutAndReload(String mode, boolean terminals, boolean restrictedDestination) throws Exception {
         Path input = temporary.newFolder("input").toPath();
         Path shape = input.resolve("extent.gpkg");
         writeShape(shape);
@@ -121,6 +129,19 @@ public class TestRunScenarioCutterRoutes {
                 link.setLength(xs[i + 1] - xs[i]); link.setFreespeed(10); link.setCapacity(1000);
                 link.setNumberOfLanes(1); link.setAllowedModes(Set.of("car", "bike")); network.addLink(link);
             }
+        }
+        if (restrictedDestination) {
+            network.addNode(factory.createNode(Id.createNodeId("detour"), new Coord(19800, 3000)));
+            var detourIn = factory.createLink(Id.createLinkId("detour_in"), network.getNodes().get(Id.createNodeId(1)),
+                    network.getNodes().get(Id.createNodeId("detour")));
+            var detourOut = factory.createLink(Id.createLinkId("detour_out"), network.getNodes().get(Id.createNodeId("detour")),
+                    network.getNodes().get(Id.createNodeId(2)));
+            for (var link : List.of(detourIn, detourOut)) {
+                link.setAllowedModes(Set.of("car", "bike")); link.setLength(11000); link.setFreespeed(10);
+                link.setCapacity(2000); link.setNumberOfLanes(1); network.addLink(link);
+            }
+            org.matsim.core.network.NetworkUtils.getOrCreateDisallowedNextLinks(network.getLinks().get(Id.createLinkId(1)))
+                    .addDisallowedLinkSequence("car", List.of(Id.createLinkId(2)));
         }
         if (terminals) {
             // Input cleaning belongs to the cutter: an unused outside branch has no legal car return.
@@ -192,7 +213,7 @@ public class TestRunScenarioCutterRoutes {
             Path output = temporary.getRoot().toPath().resolve(outputName);
             RunScenarioCutter.main(new String[] {"--config-path", input.resolve("config.xml").toString(),
                     "--extent-path", shape.toString(), "--output-path", output.toString(), "--threads", "1",
-                    "--skip-routing", Boolean.toString(!outputName.equals("rerouted")),
+                    "--skip-routing", Boolean.toString(!restrictedDestination && !outputName.equals("rerouted")),
                     "--eqasim-configurator", MinimalConfigurator.class.getName()});
             var reloaded = ScenarioUtils.loadScenario(ConfigUtils.loadConfig(output.resolve("config.xml").toString()));
             if (terminals) {
@@ -208,9 +229,19 @@ public class TestRunScenarioCutterRoutes {
             var elements = reloaded.getPopulation().getPersons().get(person.getId()).getSelectedPlan().getPlanElements();
             assertEquals("preserved", reloaded.getPopulation().getPersons().get(person.getId()).getSelectedPlan()
                     .getAttributes().getAttribute("selected-plan-marker"));
-            if (outputName.equals("rerouted")) {
+            if (outputName.equals("rerouted") || restrictedDestination) {
                 assertTrue(elements.stream().anyMatch(e -> e instanceof Leg leg && leg.getMode().equals(mode)
                         && leg.getRoute() instanceof NetworkRoute));
+                if (restrictedDestination) {
+                    // A repeated cut splits the outside excursion into separate car segments.
+                    var used = new java.util.HashSet<Id<org.matsim.api.core.v01.network.Link>>();
+                    for (var element : elements) if (element instanceof Leg leg && leg.getMode().equals("car")) {
+                        var route = (NetworkRoute) leg.getRoute();
+                        used.add(route.getStartLinkId()); used.addAll(route.getLinkIds()); used.add(route.getEndLinkId());
+                    }
+                    assertTrue(outputName + ": " + used, used.containsAll(List.of(Id.createLinkId("detour_in"), Id.createLinkId("detour_out"))));
+                    input = output;
+                }
                 if (terminals) {
                     for (String id : List.of("borderEndpoint:in:123:part", "borderEndpoint:out:456:part")) {
                         var link = reloaded.getNetwork().getLinks().get(Id.createLinkId(id)); assertNotNull(link);

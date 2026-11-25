@@ -9,7 +9,10 @@ import java.util.Set;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.atomic.AtomicReference;
 
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 import org.eqasim.core.misc.ParallelProgress;
+import org.eqasim.core.components.routing.speedy.MemoryEfficientSpeedyALTFactory;
 import org.eqasim.core.scenario.cutter.extent.ScenarioExtent;
 import org.matsim.api.core.v01.Coord;
 import org.matsim.api.core.v01.Id;
@@ -20,7 +23,6 @@ import org.matsim.core.network.NetworkUtils;
 import org.matsim.core.network.algorithms.TransportModeNetworkFilter;
 import org.matsim.core.network.turnRestrictions.DisallowedNextLinksUtils;
 import org.matsim.core.router.costcalculators.OnlyTimeDependentTravelDisutility;
-import org.matsim.core.router.speedy.SpeedyALTFactory;
 import org.matsim.core.router.util.LeastCostPathCalculator;
 import org.matsim.core.router.util.LeastCostPathCalculatorFactory;
 import org.matsim.core.trafficmonitoring.FreeSpeedTravelTime;
@@ -29,6 +31,7 @@ import org.matsim.vehicles.Vehicle;
 import org.matsim.vehicles.VehicleUtils;
 
 public class MinimumNetworkFinder {
+    private static final Logger LOG = LogManager.getLogger(MinimumNetworkFinder.class);
     private Link referenceLink;
     private String referenceMode;
     private Set<Id<Link>> referenceConnections = Set.of();
@@ -68,7 +71,11 @@ public class MinimumNetworkFinder {
         minimum.add(reference.getId());
         minimum.addAll(referenceConnections);
         var failure = new AtomicReference<Throwable>();
-        var factory = new SpeedyALTFactory();
+        // Stock SpeedyALT stops at the destination junction without checking the final turn.
+        // Keep the legal approach too, otherwise an outside connecting road can be lost.
+        var factory = new MemoryEfficientSpeedyALTFactory();
+        LOG.info("Minimum-network routing for {} uses optimized SpeedyALT with destination-turn checks: {} links, {} workers",
+                mode, linkIds.size(), Math.min(numberOfThreads, linkIds.size()));
         var threads = new ArrayList<Thread>();
         var progress = new ParallelProgress("Finding minimum network ...", linkIds.size());
         progress.start();

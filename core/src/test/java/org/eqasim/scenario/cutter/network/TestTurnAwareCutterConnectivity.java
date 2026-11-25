@@ -256,4 +256,20 @@ public class TestTurnAwareCutterConnectivity {
                 () -> org.eqasim.core.scenario.cutter.network.CutterRouteValidator.check(scenario, Set.of("car")));
         assertTrue(error.getMessage(), error.getMessage().contains("discontinuous links"));
     }
+
+    @Test public void minimumNetworkRetainsOutsideDetourForRestrictedDestinationApproach() throws Exception {
+        node("a", 100, 0); node("b", 200, 0); node("d", 300, 0); node("c", 400, 100);
+        link("ab", "a", "b", "car"); link("ba", "b", "a", "car");
+        link("destination", "b", "d", "car"); link("da", "d", "a", "car");
+        link("outside_ac", "a", "c", "car"); link("outside_cb", "c", "b", "car");
+        ban("ab", "car", "destination");
+        var minimum = finder().run(Set.of(Id.createLinkId("ab"), Id.createLinkId("ba"), Id.createLinkId("destination")), "car");
+        // Merely reaching b after ab is insufficient: the final turn onto destination is prohibited.
+        assertTrue("A legal approach requires the outside detour", minimum.contains(Id.createLinkId("outside_ac")));
+        assertTrue("A legal approach requires the outside detour", minimum.contains(Id.createLinkId("outside_cb")));
+        scenario.getNetwork().getLinks().keySet().stream().filter(id -> !minimum.contains(id)).toList()
+                .forEach(scenario.getNetwork()::removeLink);
+        cutter().keepLargestConnectedPartPerMode(scenario.getNetwork(), Set.of("car"));
+        assertEquals(Set.of("car"), get("destination").getAllowedModes());
+    }
 }
