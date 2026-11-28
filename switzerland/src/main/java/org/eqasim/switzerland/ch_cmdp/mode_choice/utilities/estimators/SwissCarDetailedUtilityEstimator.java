@@ -85,11 +85,26 @@ public class SwissCarDetailedUtilityEstimator extends CarUtilityEstimator {
     }
 
     protected double estimateAgeUtility(SwissPersonVariables personVariables) {
+        if (parameters.isCurrentUtilityModel()) {
+            return Utils.ageCurve(personVariables.age_a, parameters.car.betaAgeLinear_u,
+                    parameters.car.betaAgeCurvature_u);
+        }
         return parameters.car.betaAge_u * Math.max(0.0, personVariables.age_a - 17) / parameters.ageScale_year;
+    }
+
+    protected double estimateIncomeUtility(SwissPersonVariables personVariables) {
+        if (!parameters.isCurrentUtilityModel()) return 0.0;
+        return Utils.incomeCurve(personVariables.income, parameters.incomeCurveReference_CHF,
+                parameters.car.betaIncomeLinear_u, parameters.car.betaIncomeCurvature_u);
     }
 
     protected double estimateSexUtility(SwissPersonVariables personVariables) {
         return personVariables.sex==1 ? parameters.car.betaSex_u :0.0;
+    }
+
+    protected double estimateHomeOriginUtility(DiscreteModeChoiceTrip trip, SwissPersonVariables personVariables) {
+        if (!parameters.isCurrentUtilityModel()) return estimateHomeOriginUtility(trip);
+        return Utils.originAtHome(trip, personVariables) ? parameters.car.betaOriginHome_u : 0.0;
     }
 
     protected double estimateHomeOriginUtility(DiscreteModeChoiceTrip trip) {
@@ -125,26 +140,35 @@ public class SwissCarDetailedUtilityEstimator extends CarUtilityEstimator {
     }
 
     protected double estimateRetiredUtility(SwissPersonVariables personVariables) {
+        if (parameters.isCurrentUtilityModel()) return 0.0;
         return isRetired(personVariables) ? parameters.car.betaRetired_u : 0.0;
     }
 
     protected double estimateJuniorUtility(SwissPersonVariables personVariables) {
+        if (parameters.isCurrentUtilityModel()) return 0.0;
         return isJunior(personVariables) ? parameters.car.betaJunior_u : 0.0;
     }
 
     protected double estimateLowIncomeUtility(SwissPersonVariables personVariables) {
+        if (parameters.isCurrentUtilityModel()) return 0.0;
         return isLowIncome(personVariables, parameters) ? parameters.car.betaLowIncome_u : 0.0;
     }
 
     protected double estimateHighIncomeUtility(SwissPersonVariables personVariables) {
+        if (parameters.isCurrentUtilityModel()) return 0.0;
         return isHighIncome(personVariables, parameters) ? parameters.car.betaHighIncome_u : 0.0;
     }
 
     protected double estimateShortDistanceUtility(DiscreteModeChoiceTrip trip) {
+        if (parameters.isCurrentUtilityModel()) {
+            return parameters.car.betaShortDistance_u * Utils.shortDistanceCurve(trip,
+                    parameters.car.shortDistanceExponent);
+        }
         return isShortDistanceTrip(trip,parameters)? parameters.car.betaShortDistance_u :0.0;
     }
 
     protected double estimateLongDistanceUtility(DiscreteModeChoiceTrip trip) {
+        if (parameters.isCurrentUtilityModel()) return 0.0;
         return isLongDistanceTrip(trip, parameters)? parameters.car.betaLongDistance_u :0.0;
     }
 
@@ -203,6 +227,7 @@ public class SwissCarDetailedUtilityEstimator extends CarUtilityEstimator {
         utility += estimateMonetaryCostUtility(trip, variables, personVariables);
         // person attributes
         utility += estimateAgeUtility(personVariables);
+        utility += estimateIncomeUtility(personVariables);
         utility += estimateSexUtility(personVariables);
         utility += estimateRetiredUtility(personVariables);
         utility += estimateJuniorUtility(personVariables);
@@ -216,7 +241,7 @@ public class SwissCarDetailedUtilityEstimator extends CarUtilityEstimator {
         utility += estimateLeisureDestinationUtility(trip);
         utility += estimateOtherDestinationUtility(trip);
         // origin
-        utility += estimateHomeOriginUtility(trip);
+        utility += estimateHomeOriginUtility(trip, personVariables);
         // destination
         utility += estimateDensitiesUtility(trip);
         // region

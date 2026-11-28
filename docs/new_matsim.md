@@ -276,6 +276,49 @@ metadata without altering candidate utilities or selection. Detailed utility
 exports retain full numeric precision and escape person IDs. See
 [CMDP optimizer calibration](cmdp_optimizer_calibration.md).
 
+### CMDP utility formulation version 2 (November 2026)
+
+The Swiss CMDP estimators accept the parameter names exported by the shared JAX/
+Biogeme formulation in `eqasim-switzerland/dmc/models/utility.py`. Its YAML writer
+sets `utilityModelVersion: 2`. Files without this marker retain the version 1
+formulation and existing fitted defaults.
+
+Version 2 uses centered quadratic age and income effects, a continuous short-trip
+curve with a five-kilometer cutoff, origin/destination activity PT quality, and a
+distance-dependent nonlinear transfer-count effect. Passenger distance effects
+use routed kilometers, with a separate penalty beyond `cp.longDistanceThreshold_km`.
+General origin-home controls match the person's home coordinates; the passenger
+origin-home and origin-work controls use activity purpose. Canton adjustments and
+agent-specific car constants remain available as simulation calibration additions.
+
+`cp.betaPreviousPassenger_u` applies when the **immediately preceding trip** in the
+candidate day uses `car_passenger`. The first trip has history zero; this immediate
+history is not reset at tour boundaries. `cp.betaAnyPreviousPassenger_u` applies
+when **any earlier trip in the current tour** used `car_passenger`; the current
+trip is excluded and this cumulative history resets at each configured tour boundary.
+The Python estimator uses a day-wide cumulative feature; limiting that feature to
+the tour in MATSim is an intentional simulation adaptation. Both terms follow the
+choices being evaluated, rather than reading modes from the selected plan or
+storing mutable history on persons.
+
+Both tour-based models record the tour finder's boundary on their ephemeral
+`DiscreteModeChoiceTrip` objects. The local `CumulativeTourEstimator` also passes
+previously selected tour candidates to its trip estimator, aligning ordinary/fallback
+tour evaluation with the efficient search tree. It returns only the current tour's
+candidates. Review this additional MATSim override when upgrading dependencies.
+`EqasimUtilityEstimator` forwards previous candidates to utility estimators, and
+the local `CachedTripEstimator` separates all four immediate/cumulative history states while
+retaining the ordinary cache for context zero. Contexts are evicted together when
+the worker moves to another person. Other regional estimators retain their existing
+three-argument API and history-independent behavior.
+
+Passenger predictors refresh routed distance/time when candidate route elements
+change. Calibration exports include routed passenger distance, previous-passenger
+history (both immediate and cumulative), origin-work/origin-home controls and origin PT quality. Regression fixtures
+evaluate the shared Python source for 32 cases across all five modes and check the
+YAML parameter round trip. Review these changes when updating MATSim's estimator
+interfaces or the shared Python formulation.
+
 ### Preserve routing restrictions during connectivity validation (November 2026)
 
 The core module shadows MATSim 2026's `org.matsim.core.router.NetworkRoutingProvider`.

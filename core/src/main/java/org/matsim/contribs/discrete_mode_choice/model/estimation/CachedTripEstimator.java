@@ -17,11 +17,14 @@ import org.matsim.contribs.discrete_mode_choice.model.trip_based.candidates.Trip
 
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import org.eqasim.core.components.calibration.writer.CalibrationVariableReferences;
+import org.eqasim.core.simulation.mode_choice.utilities.TripEstimatorCacheContext;
 
 /** Worker-local cache. Trip equality is identity; the upstream trip hash is constant. */
 public class CachedTripEstimator implements TripEstimator {
     private final Map<String, IdentityHashMap<DiscreteModeChoiceTrip, Long2ObjectOpenHashMap<TripCandidate>>> cache = new HashMap<>();
     private final TripEstimator delegate;
+    private final Map<String, Long2ObjectOpenHashMap<IdentityHashMap<DiscreteModeChoiceTrip,
+            Long2ObjectOpenHashMap<TripCandidate>>>> contextualCache = new HashMap<>();
     private Person currentPerson;
 
     public CachedTripEstimator(TripEstimator delegate, Collection<String> cachedModes) {
@@ -35,10 +38,18 @@ public class CachedTripEstimator implements TripEstimator {
         CalibrationVariableReferences.beginPerson(person);
         if (person != currentPerson) {
             for (var trips : cache.values()) trips.clear();
+            contextualCache.clear();
             currentPerson = person;
         }
         var trips = cache.get(mode);
         if (trips == null) return estimateAndBind(person, mode, trip, previousCandidates);
+        long context = delegate instanceof TripEstimatorCacheContext contextual
+                ? contextual.getCacheContext(person, mode, trip, previousCandidates) : 0L;
+        // Keep the ordinary primitive departure-time cache untouched for history-independent estimates.
+        if (context != 0L) {
+            var contexts = contextualCache.computeIfAbsent(mode, ignored -> new Long2ObjectOpenHashMap<>(2));
+            trips = contexts.computeIfAbsent(context, ignored -> new IdentityHashMap<>());
+        }
         var departures = trips.computeIfAbsent(trip, ignored -> new Long2ObjectOpenHashMap<>(2));
         long departure = (long) Math.ceil(trip.getDepartureTime());
         TripCandidate candidate = departures.get(departure);

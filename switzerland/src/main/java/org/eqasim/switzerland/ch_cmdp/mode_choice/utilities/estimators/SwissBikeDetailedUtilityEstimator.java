@@ -46,11 +46,26 @@ public class SwissBikeDetailedUtilityEstimator extends BikeUtilityEstimator {
     }
 
     protected double estimateAgeUtility(SwissPersonVariables personVariables) {
+        if (parameters.isCurrentUtilityModel()) {
+            return Utils.ageCurve(personVariables.age_a, parameters.bike.betaAgeLinear_u,
+                    parameters.bike.betaAgeCurvature_u);
+        }
         return parameters.bike.betaAge_u * Math.max(0.0, personVariables.age_a - 17) / parameters.ageScale_year;
+    }
+
+    protected double estimateIncomeUtility(SwissPersonVariables personVariables) {
+        if (!parameters.isCurrentUtilityModel()) return 0.0;
+        return Utils.incomeCurve(personVariables.income, parameters.incomeCurveReference_CHF,
+                parameters.bike.betaIncomeLinear_u, parameters.bike.betaIncomeCurvature_u);
     }
 
     protected double estimateSexUtility(SwissPersonVariables personVariables) {
         return personVariables.sex==1 ? parameters.bike.betaSex_u :0.0;
+    }
+
+    protected double estimateHomeOriginUtility(DiscreteModeChoiceTrip trip, SwissPersonVariables personVariables) {
+        if (!parameters.isCurrentUtilityModel()) return estimateHomeOriginUtility(trip);
+        return Utils.originAtHome(trip, personVariables) ? parameters.bike.betaOriginHome_u : 0.0;
     }
 
     protected double estimateHomeOriginUtility(DiscreteModeChoiceTrip trip) {
@@ -68,10 +83,15 @@ public class SwissBikeDetailedUtilityEstimator extends BikeUtilityEstimator {
     }
 
     protected double estimateShortDistanceUtility(DiscreteModeChoiceTrip trip) {
+        if (parameters.isCurrentUtilityModel()) {
+            return parameters.bike.betaShortDistance_u * Utils.shortDistanceCurve(trip,
+                    parameters.bike.shortDistanceExponent);
+        }
         return Utils.isShortDistanceTrip(trip, parameters)? parameters.bike.betaShortDistance_u :0.0;
     }
 
     protected double estimatedLongDistanceUtility(DiscreteModeChoiceTrip trip) {
+        if (parameters.isCurrentUtilityModel()) return 0.0;
         return Utils.isLongDistanceTrip(trip, parameters)? parameters.bike.betaLongDistance_u :0.0;
     }
 
@@ -108,18 +128,22 @@ public class SwissBikeDetailedUtilityEstimator extends BikeUtilityEstimator {
     }
 
     protected double estimateRetiredUtility(SwissPersonVariables personVariables) {
+        if (parameters.isCurrentUtilityModel()) return 0.0;
         return Utils.isRetired(personVariables) ? parameters.bike.betaRetired_u : 0.0;
     }
 
     protected double estimateJuniorUtility(SwissPersonVariables personVariables) {
+        if (parameters.isCurrentUtilityModel()) return 0.0;
         return Utils.isJunior(personVariables) ? parameters.bike.betaJunior_u : 0.0;
     }
 
     protected double estimateLowIncomeUtility(SwissPersonVariables personVariables) {
+        if (parameters.isCurrentUtilityModel()) return 0.0;
         return Utils.isLowIncome(personVariables, parameters) ? parameters.bike.betaLowIncome_u : 0.0;
     }
 
     protected double estimateHighIncomeUtility(SwissPersonVariables personVariables) {
+        if (parameters.isCurrentUtilityModel()) return 0.0;
         return Utils.isHighIncome(personVariables, parameters) ? parameters.bike.betaHighIncome_u : 0.0;
     }
 
@@ -146,6 +170,7 @@ public class SwissBikeDetailedUtilityEstimator extends BikeUtilityEstimator {
         utility += estimateTravelTimeUtility(bikeVariables);
         // person attributes
         utility += estimateAgeUtility(personVariables);
+        utility += estimateIncomeUtility(personVariables);
         utility += estimateSexUtility(personVariables);
         utility += estimateRetiredUtility(personVariables);
         utility += estimateJuniorUtility(personVariables);
@@ -159,7 +184,7 @@ public class SwissBikeDetailedUtilityEstimator extends BikeUtilityEstimator {
         utility += estimateLeisureDestinationUtility(trip);
         utility += estimateOtherDestinationUtility(trip);
         // origin
-        utility += estimateHomeOriginUtility(trip);
+        utility += estimateHomeOriginUtility(trip, personVariables);
         // destination
         utility += estimateDensitiesUtility(trip);
         // region
