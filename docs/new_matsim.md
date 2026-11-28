@@ -276,6 +276,23 @@ metadata without altering candidate utilities or selection. Detailed utility
 exports retain full numeric precision and escape person IDs. See
 [CMDP optimizer calibration](cmdp_optimizer_calibration.md).
 
+### Preserve routing restrictions during connectivity validation (November 2026)
+
+The core module shadows MATSim 2026's `org.matsim.core.router.NetworkRoutingProvider`.
+Upstream validates connectivity by running `NetworkUtils.cleanNetwork` directly on
+the cached single-mode network. Its turn cleaner can remove multi-link restrictions
+without changing the physical link/node counts, so the subsequent router may use
+turn sequences still prohibited in the scenario. This was reproduced for car,
+car-passenger and truck on the Geneva network.
+
+Our provider runs that same strict consistency check on a private mode-filtered
+copy. The cached routing network retains its original restrictions. Validation is
+synchronized and performed once per provider; routing algorithms, costs, travel
+times and access/egress handling are unchanged. The check uses the physical network
+mode when a separate routing-cost alias is configured. The patch applies to every
+network mode and requires no additional simulation module or command-line option.
+Review the override against upstream when updating MATSim.
+
 Build the common artifact with JDK 25:
 
 ```text
