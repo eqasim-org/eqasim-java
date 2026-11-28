@@ -15,16 +15,12 @@ public class SwissCmdpModeParameters extends SwissModeParameters {
 
     public final SwissParking parking = new SwissParking();
 
-    // Version 1 preserves existing scenarios; the current Python YAML writer explicitly exports version 2.
-    public double utilityModelVersion = 1.0;
+    // Informational metadata accepted from Python YAML exports; it never selects the utility formulation.
+    public double utilityModelVersion = 2.0;
     public double incomeCurveReference_CHF = 5000.0;
 
-    public boolean isCurrentUtilityModel() { return utilityModelVersion == 2.0; }
-
-    /** Reject unsupported formulations and invalid curve scales before mode-choice workers start. */
+    /** Reject invalid production utility scales before mode-choice workers start. */
     public void validateUtilityModel() {
-        if (utilityModelVersion == 1.0) return;
-        if (!isCurrentUtilityModel()) throw new IllegalArgumentException("Unsupported utilityModelVersion: " + utilityModelVersion);
         for (double value : new double[] {timeScale_min, distanceScale_km, incomeCurveReference_CHF,
                 referenceIncome, referenceEuclideanDistance_km, pt.transferPeak_km, pt.transferCountPower,
                 pt.transferShape, car.shortDistanceExponent, pt.shortDistanceExponent,

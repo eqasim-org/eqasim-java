@@ -1,6 +1,5 @@
 package org.eqasim.switzerland.ch_cmdp.mode_choice.utilities.estimators;
 
-import org.eqasim.core.simulation.mode_choice.utilities.estimators.EstimatorUtils;
 import org.eqasim.core.simulation.mode_choice.utilities.predictors.PredictorUtils;
 import org.eqasim.switzerland.ch_cmdp.mode_choice.parameters.SwissCmdpModeParameters;
 import org.eqasim.switzerland.ch_cmdp.mode_choice.utilities.variables.SwissPersonVariables;
@@ -192,17 +191,8 @@ public class Utils {
     }
 
     public static double interaction(double distance_km, double income_CHF, SwissCmdpModeParameters parameters){
-        if (parameters.isCurrentUtilityModel()) {
-            return positivePower(distance_km / parameters.referenceEuclideanDistance_km, parameters.lambdaCostEuclideanDistance)
-                    * positivePower(income_CHF / parameters.referenceIncome, parameters.lambdaCostIncome);
-        }
-        double interactionDistance = EstimatorUtils.interaction(distance_km,
-                parameters.referenceEuclideanDistance_km, parameters.lambdaCostEuclideanDistance);
-
-        double interactionIncome = EstimatorUtils.interaction(income_CHF,
-                parameters.referenceIncome, parameters.lambdaCostIncome);
-
-        return interactionDistance * interactionIncome;
+        return positivePower(distance_km / parameters.referenceEuclideanDistance_km, parameters.lambdaCostEuclideanDistance)
+                * positivePower(income_CHF / parameters.referenceIncome, parameters.lambdaCostIncome);
     }
 
     public static double getDensitiesAtDestination(DiscreteModeChoiceTrip trip, SwissCmdpModeParameters parameters) {

@@ -85,15 +85,11 @@ public class SwissCarDetailedUtilityEstimator extends CarUtilityEstimator {
     }
 
     protected double estimateAgeUtility(SwissPersonVariables personVariables) {
-        if (parameters.isCurrentUtilityModel()) {
-            return Utils.ageCurve(personVariables.age_a, parameters.car.betaAgeLinear_u,
-                    parameters.car.betaAgeCurvature_u);
-        }
-        return parameters.car.betaAge_u * Math.max(0.0, personVariables.age_a - 17) / parameters.ageScale_year;
+        return Utils.ageCurve(personVariables.age_a, parameters.car.betaAgeLinear_u,
+                parameters.car.betaAgeCurvature_u);
     }
 
     protected double estimateIncomeUtility(SwissPersonVariables personVariables) {
-        if (!parameters.isCurrentUtilityModel()) return 0.0;
         return Utils.incomeCurve(personVariables.income, parameters.incomeCurveReference_CHF,
                 parameters.car.betaIncomeLinear_u, parameters.car.betaIncomeCurvature_u);
     }
@@ -103,12 +99,7 @@ public class SwissCarDetailedUtilityEstimator extends CarUtilityEstimator {
     }
 
     protected double estimateHomeOriginUtility(DiscreteModeChoiceTrip trip, SwissPersonVariables personVariables) {
-        if (!parameters.isCurrentUtilityModel()) return estimateHomeOriginUtility(trip);
         return Utils.originAtHome(trip, personVariables) ? parameters.car.betaOriginHome_u : 0.0;
-    }
-
-    protected double estimateHomeOriginUtility(DiscreteModeChoiceTrip trip) {
-        return originIsHome(trip) ? parameters.car.betaOriginHome_u : 0.0;
     }
 
     protected double estimateWorkDestinationUtility(DiscreteModeChoiceTrip trip) {
@@ -139,37 +130,9 @@ public class SwissCarDetailedUtilityEstimator extends CarUtilityEstimator {
         return destinationIsUrbanCore(trip) ? parameters.car.betaUrbancoreDestination_u : 0.0;
     }
 
-    protected double estimateRetiredUtility(SwissPersonVariables personVariables) {
-        if (parameters.isCurrentUtilityModel()) return 0.0;
-        return isRetired(personVariables) ? parameters.car.betaRetired_u : 0.0;
-    }
-
-    protected double estimateJuniorUtility(SwissPersonVariables personVariables) {
-        if (parameters.isCurrentUtilityModel()) return 0.0;
-        return isJunior(personVariables) ? parameters.car.betaJunior_u : 0.0;
-    }
-
-    protected double estimateLowIncomeUtility(SwissPersonVariables personVariables) {
-        if (parameters.isCurrentUtilityModel()) return 0.0;
-        return isLowIncome(personVariables, parameters) ? parameters.car.betaLowIncome_u : 0.0;
-    }
-
-    protected double estimateHighIncomeUtility(SwissPersonVariables personVariables) {
-        if (parameters.isCurrentUtilityModel()) return 0.0;
-        return isHighIncome(personVariables, parameters) ? parameters.car.betaHighIncome_u : 0.0;
-    }
-
     protected double estimateShortDistanceUtility(DiscreteModeChoiceTrip trip) {
-        if (parameters.isCurrentUtilityModel()) {
-            return parameters.car.betaShortDistance_u * Utils.shortDistanceCurve(trip,
-                    parameters.car.shortDistanceExponent);
-        }
-        return isShortDistanceTrip(trip,parameters)? parameters.car.betaShortDistance_u :0.0;
-    }
-
-    protected double estimateLongDistanceUtility(DiscreteModeChoiceTrip trip) {
-        if (parameters.isCurrentUtilityModel()) return 0.0;
-        return isLongDistanceTrip(trip, parameters)? parameters.car.betaLongDistance_u :0.0;
+        return parameters.car.betaShortDistance_u * Utils.shortDistanceCurve(trip,
+                parameters.car.shortDistanceExponent);
     }
 
     protected double estimateCarOwnershipUtility(SwissPersonVariables personVariables) {
@@ -229,10 +192,6 @@ public class SwissCarDetailedUtilityEstimator extends CarUtilityEstimator {
         utility += estimateAgeUtility(personVariables);
         utility += estimateIncomeUtility(personVariables);
         utility += estimateSexUtility(personVariables);
-        utility += estimateRetiredUtility(personVariables);
-        utility += estimateJuniorUtility(personVariables);
-        utility += estimateLowIncomeUtility(personVariables);
-        utility += estimateHighIncomeUtility(personVariables);
         // purposes
         utility += estimateHomeDestinationUtility(trip);
         utility += estimateWorkDestinationUtility(trip);
@@ -248,7 +207,6 @@ public class SwissCarDetailedUtilityEstimator extends CarUtilityEstimator {
         utility += estimateRegionalUtility(personVariables);
         // distance
         utility += estimateShortDistanceUtility(trip);
-        utility += estimateLongDistanceUtility(trip);
         // location
         utility += estimateUrbanDestinationUtility(trip);
         utility += estimateUrbancoreDestinationUtility(trip);

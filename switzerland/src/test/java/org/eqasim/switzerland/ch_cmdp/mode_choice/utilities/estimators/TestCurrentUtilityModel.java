@@ -90,8 +90,24 @@ public class TestCurrentUtilityModel {
                     : f.get("previousPassenger").asBoolean() ? List.of(passenger) : List.of(passenger, walkHistory);
             for (var entry : estimators.entrySet()) {
                 double expected = sample.get("expected").get(entry.getKey()).asDouble();
-                double actual = entry.getValue().estimateUtility(person, trip, previous, List.of());
-                assertEquals("Python case " + count + ", mode " + entry.getKey(), expected, actual, 1e-10);
+                for (double metadata : new double[] {parameters.utilityModelVersion, 1, 3}) {
+                    parameters.utilityModelVersion = metadata;
+                    double actual = entry.getValue().estimateUtility(person, trip, previous, List.of());
+                    assertEquals("Python case " + count + ", mode " + entry.getKey(), expected, actual, 1e-10);
+                }
+            }
+            // Simulation calibration additions remain effective on top of the estimated formulation.
+            person.getAttributes().putAttribute("cantonName", "TEST");
+            person.getAttributes().putAttribute("carASC", 0.75);
+            parameters.swissCanton.car.put("TEST", 1.25);
+            parameters.swissCanton.pt.put("TEST", 1.25);
+            parameters.swissCanton.bike.put("TEST", 1.25);
+            parameters.swissCanton.walk.put("TEST", 1.25);
+            parameters.swissCanton.cp.put("TEST", 1.25);
+            for (var entry : estimators.entrySet()) {
+                double expected = sample.get("expected").get(entry.getKey()).asDouble()
+                        + 1.25 + (entry.getKey().equals("car") ? 0.75 : 0.0);
+                assertEquals(expected, entry.getValue().estimateUtility(person, trip, previous, List.of()), 1e-10);
             }
             count++;
         }
@@ -121,7 +137,7 @@ public class TestCurrentUtilityModel {
         var destination = PopulationUtils.createActivityFromCoord("home", new Coord(1000, 0));
         var trip = new DiscreteModeChoiceTrip(origin, destination, "car_passenger", List.of(), 0, 1, 1, new AttributesImpl());
         trip.setDepartureTime(1000);
-        var parameters = new SwissCmdpModeParameters(); parameters.utilityModelVersion = 2;
+        var parameters = new SwissCmdpModeParameters();
         parameters.cp.betaPreviousPassenger_u = 1.7;
         parameters.cp.betaAnyPreviousPassenger_u = 0.6;
         var pv = new SwissPersonVariables(new PersonVariables(40), new Coord(0,0), false, false, false, false, false,
@@ -159,15 +175,14 @@ public class TestCurrentUtilityModel {
         verify(router, times(4)).calcRoute(eq("car_passenger"), any(), any(), anyDouble(), eq(person), any());
     }
 
-    @Test public void oldParameterFilesKeepTheirFormulationAndInvalidVersionsFail() {
+    @Test public void validatesProductionScalesWithoutAVersionSwitch() {
         var parameters = SwissCmdpModeParameters.buildDefault();
-        assertFalse(parameters.isCurrentUtilityModel());
         parameters.validateUtilityModel();
-        parameters.utilityModelVersion = 3;
-        assertThrows(IllegalArgumentException.class, parameters::validateUtilityModel);
-        parameters.utilityModelVersion = 2;
-        parameters.referenceIncome = 6000;
+        // Metadata from old or future YAML files never disables production validation.
+        parameters.utilityModelVersion = 1;
         parameters.pt.transferPeak_km = 0;
+        assertThrows(IllegalArgumentException.class, parameters::validateUtilityModel);
+        parameters.utilityModelVersion = 3;
         assertThrows(IllegalArgumentException.class, parameters::validateUtilityModel);
     }
 
@@ -200,6 +215,7 @@ public class TestCurrentUtilityModel {
     private static SwissCmdpModeParameters parameters(JsonNode fixture) {
         var parameters = SwissCmdpModeParameters.buildDefault();
         Map<String, Object> values = new ObjectMapper().convertValue(fixture.get("parameters"), new TypeReference<>() { });
+        values.remove("utilityModelVersion");
         ParameterDefinition.applyMap(parameters, values);
         parameters.validateUtilityModel();
         return parameters;

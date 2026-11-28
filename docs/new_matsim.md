@@ -276,14 +276,16 @@ metadata without altering candidate utilities or selection. Detailed utility
 exports retain full numeric precision and escape person IDs. See
 [CMDP optimizer calibration](cmdp_optimizer_calibration.md).
 
-### CMDP utility formulation version 2 (November 2026)
+### Production CMDP utility formulation (November 2026)
 
 The Swiss CMDP estimators accept the parameter names exported by the shared JAX/
-Biogeme formulation in `eqasim-switzerland/dmc/models/utility.py`. Its YAML writer
-sets `utilityModelVersion: 2`. Files without this marker retain the version 1
-formulation and existing fitted defaults.
+Biogeme formulation in `eqasim-switzerland/dmc/models/utility.py`. This formulation
+is always applied; there is no legacy-model switch. `utilityModelVersion` is accepted
+only as informational metadata for loading Python-exported YAML files and never
+changes utility evaluation or parameter validation. Files without the marker use
+the same production formulation. Use coefficients estimated for this formulation.
 
-Version 2 uses centered quadratic age and income effects, a continuous short-trip
+The production model uses centered quadratic age and income effects, a continuous short-trip
 curve with a five-kilometer cutoff, origin/destination activity PT quality, and a
 distance-dependent nonlinear transfer-count effect. Passenger distance effects
 use routed kilometers, with a separate penalty beyond `cp.longDistanceThreshold_km`.

@@ -4,7 +4,6 @@ import com.google.inject.Inject;
 import org.eqasim.core.components.calibration.VariablesWriter;
 import org.eqasim.switzerland.ch_cmdp.calibration.CmdpCalibrationVariables;
 import org.eqasim.core.simulation.mode_choice.utilities.UtilityEstimator;
-import org.eqasim.core.simulation.mode_choice.utilities.predictors.PredictorUtils;
 import org.eqasim.switzerland.ch_cmdp.mode_choice.parameters.SwissCmdpModeParameters;
 import org.eqasim.switzerland.ch_cmdp.mode_choice.utilities.predictors.CarPassengerPredictor;
 import org.eqasim.switzerland.ch_cmdp.mode_choice.utilities.predictors.SwissPersonPredictor;
@@ -59,15 +58,11 @@ public class SwissCarPassengerDetailedUtilityEstimator implements UtilityEstimat
     }
 
     protected double estimateAgeUtility(SwissPersonVariables personVariables) {
-        if (parameters.isCurrentUtilityModel()) {
-            return Utils.ageCurve(personVariables.age_a, parameters.cp.betaAgeLinear_u,
-                    parameters.cp.betaAgeCurvature_u);
-        }
-        return parameters.cp.betaAge_u * Math.max(0.0, personVariables.age_a - 17) / parameters.ageScale_year;
+        return Utils.ageCurve(personVariables.age_a, parameters.cp.betaAgeLinear_u,
+                parameters.cp.betaAgeCurvature_u);
     }
 
     protected double estimateIncomeUtility(SwissPersonVariables personVariables) {
-        if (!parameters.isCurrentUtilityModel()) return 0.0;
         return Utils.incomeCurve(personVariables.income, parameters.incomeCurveReference_CHF,
                 parameters.cp.betaIncomeLinear_u, parameters.cp.betaIncomeCurvature_u);
     }
@@ -108,55 +103,16 @@ public class SwissCarPassengerDetailedUtilityEstimator implements UtilityEstimat
         return Utils.destinationIsUrbanCore(trip) ? parameters.cp.betaUrbancoreDestination_u : 0.0;
     }
 
-    protected double estimateRetiredUtility(SwissPersonVariables personVariables) {
-        if (parameters.isCurrentUtilityModel()) return 0.0;
-        return Utils.isRetired(personVariables) ? parameters.cp.betaRetired_u : 0.0;
-    }
-
-    protected double estimateJuniorUtility(SwissPersonVariables personVariables) {
-        if (parameters.isCurrentUtilityModel()) return 0.0;
-        return Utils.isJunior(personVariables) ? parameters.cp.betaJunior_u : 0.0;
-    }
-
-    protected double estimateLowIncomeUtility(SwissPersonVariables personVariables) {
-        if (parameters.isCurrentUtilityModel()) return 0.0;
-        return Utils.isLowIncome(personVariables, parameters) ? parameters.cp.betaLowIncome_u : 0.0;
-    }
-
-    protected double estimateHighIncomeUtility(SwissPersonVariables personVariables) {
-        if (parameters.isCurrentUtilityModel()) return 0.0;
-        return Utils.isHighIncome(personVariables, parameters) ? parameters.cp.betaHighIncome_u : 0.0;
-    }
-
     protected double estimateDrivingLicenseUtility(SwissPersonVariables personVariables) {
         return personVariables.drivingLicense==1 ? parameters.cp.betaDrivingLicense_u :0.0;
     }
 
     protected double estimateShortDistanceUtility(DiscreteModeChoiceTrip trip) {
-        if (parameters.isCurrentUtilityModel()) {
-            return parameters.cp.betaShortDistance_u * Utils.shortDistanceCurve(trip,
-                    parameters.cp.shortDistanceExponent);
-        }
-        return Utils.isShortDistanceTrip(trip, parameters)? parameters.cp.betaShortDistance_u :0.0;
-    }
-
-    protected double estimateLongDistanceUtility(DiscreteModeChoiceTrip trip) {
-        if (parameters.isCurrentUtilityModel()) return 0.0;
-        return Utils.isLongDistanceTrip(trip, parameters)? parameters.cp.betaLongDistance_u :0.0;
-    }
-
-    protected double estimateVeryLongDistanceUtility(DiscreteModeChoiceTrip trip) {
-        if (parameters.isCurrentUtilityModel()) return 0.0;
-        return Utils.isVeryLongDistanceTrip(trip, parameters)? parameters.cp.betaVeryLongDistance_u :0.0;
-    }
-
-    protected double estimateDistanceUtility(DiscreteModeChoiceTrip trip) {
-        double distance_km = PredictorUtils.calculateEuclideanDistance_km(trip);
-        return parameters.cp.betaDistance_u_km * Math.max(distance_km-30.0,0.0) / parameters.distanceScale_km ;
+        return parameters.cp.betaShortDistance_u * Utils.shortDistanceCurve(trip,
+                parameters.cp.shortDistanceExponent);
     }
 
     protected double estimateDistanceUtility(DiscreteModeChoiceTrip trip, SwissCarPassengerVariables variables) {
-        if (!parameters.isCurrentUtilityModel()) return estimateDistanceUtility(trip);
         // The YAML coefficient already includes the intentional Python export-time long-distance multiplier.
         return parameters.cp.betaDistance_u_km * variables.distance_km / parameters.distanceScale_km
                 + parameters.cp.betaLongDistance_u_km * Math.max(
@@ -164,13 +120,13 @@ public class SwissCarPassengerDetailedUtilityEstimator implements UtilityEstimat
     }
 
     protected double estimateWorkOriginUtility(DiscreteModeChoiceTrip trip) {
-        return parameters.isCurrentUtilityModel() && Utils.originIsWork(trip) ? parameters.cp.betaOriginWork_u : 0.0;
+        return Utils.originIsWork(trip) ? parameters.cp.betaOriginWork_u : 0.0;
     }
 
     /** Bit zero: previous trip; bit one: any previous passenger trip within the current tour. */
     @Override
     public long getCacheContext(Person person, DiscreteModeChoiceTrip trip, List<TripCandidate> previousTrips) {
-        if (!parameters.isCurrentUtilityModel() || previousTrips.isEmpty()) return 0L;
+        if (previousTrips.isEmpty()) return 0L;
         long history = "car_passenger".equals(previousTrips.getLast().getMode()) ? 1L : 0L;
         for (int i = previousTrips.size() - 1; i >= trip.getTourStartIndex(); i--) {
             if ("car_passenger".equals(previousTrips.get(i).getMode())) return history | 2L;
@@ -217,10 +173,6 @@ public class SwissCarPassengerDetailedUtilityEstimator implements UtilityEstimat
         utility += estimateAgeUtility(personVariables);
         utility += estimateIncomeUtility(personVariables);
         utility += estimateSexUtility(personVariables);
-        utility += estimateRetiredUtility(personVariables);
-        utility += estimateJuniorUtility(personVariables);
-        utility += estimateLowIncomeUtility(personVariables);
-        utility += estimateHighIncomeUtility(personVariables);
         utility += estimateDrivingLicenseUtility(personVariables);
         // purposes
         utility += estimateHomeDestinationUtility(trip);
@@ -238,8 +190,6 @@ public class SwissCarPassengerDetailedUtilityEstimator implements UtilityEstimat
         utility += estimateRegionalUtility(personVariables);
         // distance
         utility += estimateShortDistanceUtility(trip);
-        utility += estimateLongDistanceUtility(trip);
-        utility += estimateVeryLongDistanceUtility(trip);
         utility += estimateDistanceUtility(trip, variables);
         long history = getCacheContext(person, trip, previousTrips);
         long previousPassenger = history & 1L;
