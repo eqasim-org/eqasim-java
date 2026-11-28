@@ -6,8 +6,10 @@ import org.matsim.api.core.v01.network.Link;
 import org.matsim.api.core.v01.population.Person;
 import org.matsim.core.router.util.TravelDisutility;
 import org.matsim.vehicles.Vehicle;
+import org.eqasim.core.components.routing.MinimumCostKeyProvider;
+import org.matsim.core.router.costcalculators.OnlyTimeDependentTravelDisutility;
 
-public class EqasimTravelDisutility implements TravelDisutility {
+public class EqasimTravelDisutility implements TravelDisutility, MinimumCostKeyProvider {
 	private final TravelDisutility delegate;
 	private final RoutingPenalty penalty;
 	private final double routingDistanceUtility;
@@ -15,6 +17,15 @@ public class EqasimTravelDisutility implements TravelDisutility {
 	private final boolean useRandomness;
 	private final long baseSeed;
 	private final long[] linkIdHashes;
+	private record MinimumCosts(double distanceWeight) { }
+
+	@Override public Object minimumCostKey() {
+		// The MATSim delegate's lower bound is length/freespeed, independent of
+		// observed times, routing penalties, random draws and their parameters.
+		return getClass() == EqasimTravelDisutility.class
+				&& delegate.getClass() == OnlyTimeDependentTravelDisutility.class
+				? new MinimumCosts(routingDistanceUtility) : null;
+	}
 
 	public EqasimTravelDisutility(TravelDisutility delegate, RoutingPenalty penalty, double routingDistanceUtility, double sigma, long baseSeed) {
 		this(delegate, penalty, routingDistanceUtility, sigma, baseSeed, null);

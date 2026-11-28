@@ -42,6 +42,8 @@ public class TestBorderCrossingLinks {
         marked.getAttributes().removeAttribute("ch_border_crossing");
         assertEquals(BORDER, borders.getDisutility(marked), 0);
         assertThrows(UnsupportedOperationException.class, () -> borders.getLinkIds().clear());
+        var late = link(network, "registered-after-border-index");
+        assertEquals(0, borders.getDisutility(late), 0);
     }
 
     @Test public void carAndTruckAddFixedBorderCostOutsideRandomnessAndTolls() {
