@@ -73,6 +73,21 @@ public class TestDestinationLinkRestrictions {
         assertEquals(List.of("alternative1", "alternative2"), ids(route(router(n), n, "start", "entry")));
     }
 
+    @Test public void overlappingRestrictionsRemainEffectiveForEveryNetworkMode() {
+        for (String mode : List.of("car", "car_passenger", "truck", "bike")) {
+            Network n = NetworkUtils.createNetwork();
+            Node a = node(n, "A", 0, 0), b = node(n, "B", 1, 0), c = node(n, "C", 2, 0);
+            Node d = node(n, "D", 3, 0), x = node(n, "X", 1, 1);
+            Link start = link(n, "2964651", a, b, 1), via = link(n, "2250496", b, c, 1);
+            Link destination = link(n, "2250494", c, d, 1), reverse = link(n, "2250495", c, b, 1);
+            link(n, "alternative1", b, x, 10); link(n, "alternative2", x, c, 10); link(n, "return", d, a, 1);
+            n.getLinks().values().forEach(link -> link.setAllowedModes(Set.of(mode)));
+            NetworkUtils.addDisallowedNextLinks(start, mode, List.of(via.getId(), destination.getId()));
+            NetworkUtils.addDisallowedNextLinks(via, mode, List.of(reverse.getId()));
+            assertEquals(mode, List.of("alternative1", "alternative2"), ids(route(router(n), n, "2964651", "2250494")));
+        }
+    }
+
     @Test public void restrictedGridMatchesDijkstraForAllLinkPairs() {
         Network n = TestMemoryEfficientSpeedyALT.grid(5, true, 741);
         var graph = SpeedyGraphBuilder.build(n, "car");

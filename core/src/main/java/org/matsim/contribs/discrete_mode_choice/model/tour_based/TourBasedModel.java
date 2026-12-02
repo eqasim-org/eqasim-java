@@ -71,6 +71,7 @@ public class TourBasedModel implements DiscreteModeChoiceModel {
 		TimeTracker timeTracker = new TimeTracker(timeInterpretation);
 
 		for (List<DiscreteModeChoiceTrip> tourTrips : tourFinder.findTours(trips)) {
+			for (DiscreteModeChoiceTrip trip : tourTrips) trip.setTourStartIndex(tripIndex - 1);
 			timeTracker.addActivity(tourTrips.get(0).getOriginActivity());
 
 			// We pass the departure time through the first origin activity
@@ -157,8 +158,11 @@ public class TourBasedModel implements DiscreteModeChoiceModel {
 
 	private List<TripCandidate> handleIgnoreAgent(int tripIndex, Person person, List<DiscreteModeChoiceTrip> trips) {
 		List<TourCandidate> tourCandidates = new LinkedList<>();
+		int tourStartIndex = 0;
 
 		for (List<DiscreteModeChoiceTrip> tourTrips : tourFinder.findTours(trips)) {
+			for (DiscreteModeChoiceTrip trip : tourTrips) trip.setTourStartIndex(tourStartIndex);
+			tourStartIndex += tourTrips.size();
 			List<String> tourModes = tourTrips.stream().map(DiscreteModeChoiceTrip::getInitialMode)
 					.collect(Collectors.toList());
 			tourCandidates.add(estimator.estimateTour(person, tourModes, tourTrips, tourCandidates));

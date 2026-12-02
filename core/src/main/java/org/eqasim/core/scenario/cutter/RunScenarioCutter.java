@@ -9,19 +9,24 @@ import java.util.Set;
 import java.util.concurrent.ExecutionException;
 
 import org.eqasim.core.misc.InjectorBuilder;
+import org.eqasim.core.components.routing.speedy.MemoryEfficientRoutingModule;
 import org.eqasim.core.scenario.cutter.extent.LinkRegionClassifier;
 import org.eqasim.core.scenario.cutter.extent.ScenarioExtent;
 import org.eqasim.core.scenario.cutter.extent.ShapeScenarioExtent;
 import org.eqasim.core.scenario.cutter.facilities.CleanHomeFacilities;
 import org.eqasim.core.scenario.cutter.facilities.FacilitiesCutter;
 import org.eqasim.core.scenario.cutter.network.MinimumNetworkFinder;
+import org.eqasim.core.scenario.cutter.network.CutterRouteValidator;
+import org.eqasim.core.scenario.cutter.network.BorderEndpointDuplicator;
 import org.eqasim.core.scenario.cutter.network.NetworkCutter;
 import org.eqasim.core.scenario.cutter.network.RoadNetwork;
+import org.eqasim.core.scenario.cutter.network.TerminalCarRoutingModule;
 import org.eqasim.core.scenario.cutter.outside.OutsideActivityAdapter;
 import org.eqasim.core.scenario.cutter.population.CleanHouseholds;
 import org.eqasim.core.scenario.cutter.population.CleanVehicles;
 import org.eqasim.core.scenario.cutter.population.PopulationCutter;
 import org.eqasim.core.scenario.cutter.population.PopulationCutterModule;
+import org.eqasim.core.scenario.cutter.population.MissingBikeRoutes;
 import org.eqasim.core.scenario.cutter.population.RemoveEmptyPlans;
 import org.eqasim.core.scenario.cutter.transit.DefaultStopSequenceCrossingPointFinder;
 import org.eqasim.core.scenario.cutter.transit.StopSequenceCrossingPointFinder;
@@ -97,7 +102,12 @@ public class RunScenarioCutter {
 
 		// Check validity before cutting
 		ScenarioValidator scenarioValidator = new ScenarioValidator();
-		scenarioValidator.checkScenario(scenario);
+		boolean repairBikeRoutes = MissingBikeRoutes.hasMissingRoutes(scenario);
+		if (!repairBikeRoutes) scenarioValidator.checkScenario(scenario);
+		// Add slow reverse connectors before constructing routing copies or selecting connecting roads.
+		int duplicatedBorderLinks = BorderEndpointDuplicator.run(scenario.getNetwork());
+		org.apache.logging.log4j.LogManager.getLogger(RunScenarioCutter.class)
+				.info("Added {} reverse border connectors (1 m/s, 1 vehicle/hour)", duplicatedBorderLinks);
 		LinkRegionClassifier.classify(scenario.getNetwork(), extent);
 
 		// Prepare road network
@@ -110,12 +120,26 @@ public class RunScenarioCutter {
 
 		// Cut population
 		// TODO Check if we can remove stuff
-		Injector populationCutterInjector = new InjectorBuilder(scenario, configurator) //
+		InjectorBuilder populationCutterBuilder = new InjectorBuilder(scenario, configurator) //
 				.addOverridingModule(
 						new PopulationCutterModule(extent, numberOfThreads, 64, eventData.getLinkTimingRegistry())) //
 				.addOverridingModule(new CutterTravelTimeModule(eventData.getTravelTime())) //
-				.addOverridingModule(new TimeInterpretationModule()) //
-				.build();
+				.addOverridingModule(new TimeInterpretationModule());
+		// The optimized backend checks the final turn onto a destination link as well as intermediate turns.
+		if (config.controller().getRoutingAlgorithmType() == org.matsim.core.config.groups.ControllerConfigGroup.RoutingAlgorithmType.SpeedyALT) {
+			populationCutterBuilder.addOverridingModule(new MemoryEfficientRoutingModule());
+		}
+		if (scenario.getNetwork().getLinks().values().stream().anyMatch(BorderEndpointDuplicator::isConnector)) {
+			// The uncut input may still have unused disconnected branches that the cutter will remove.
+			populationCutterBuilder.addOverridingModule(TerminalCarRoutingModule.forInputNetwork());
+		}
+		Injector populationCutterInjector = populationCutterBuilder.build();
+
+		// Repair only missing bike routes using the same routing services that the cutter already loads.
+		if (repairBikeRoutes) {
+			MissingBikeRoutes.run(scenario, numberOfThreads, populationCutterInjector.getProvider(MissingBikeRoutes.Worker.class));
+			scenarioValidator.checkScenario(scenario);
+		}
 
 		PopulationCutter populationCutter = populationCutterInjector.getInstance(PopulationCutter.class);
 		populationCutter.run(scenario.getPopulation());
@@ -172,15 +196,19 @@ public class RunScenarioCutter {
 		boolean skipRouting = Boolean.parseBoolean(cmd.getOption("skip-routing").orElse("false"));
 
 		if (!skipRouting) {
-			Injector routingInjector = new InjectorBuilder(scenario, configurator)
+			InjectorBuilder routingBuilder = new InjectorBuilder(scenario, configurator)
 					.addOverridingModule(new PopulationRouterModule(numberOfThreads, 100, true))
 					.addOverridingModule(new CutterTravelTimeModule(eventData.getTravelTime()))
-					.addOverridingModule(new TimeInterpretationModule())
-					.build();
+					.addOverridingModule(new TimeInterpretationModule());
+			if (config.controller().getRoutingAlgorithmType() == org.matsim.core.config.groups.ControllerConfigGroup.RoutingAlgorithmType.SpeedyALT) {
+				routingBuilder.addOverridingModule(new MemoryEfficientRoutingModule());
+			}
+			Injector routingInjector = routingBuilder.build();
 			PopulationRouter router = routingInjector.getInstance(PopulationRouter.class);
 			router.run(scenario.getPopulation());
 		}
 		// Also validate preserved routes when no routing was requested.
+		CutterRouteValidator.check(scenario, modes);
 		scenarioValidator.checkScenario(scenario);
 
 		// Write scenario

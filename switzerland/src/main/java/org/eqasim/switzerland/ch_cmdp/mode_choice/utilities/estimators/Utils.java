@@ -1,6 +1,5 @@
 package org.eqasim.switzerland.ch_cmdp.mode_choice.utilities.estimators;
 
-import org.eqasim.core.simulation.mode_choice.utilities.estimators.EstimatorUtils;
 import org.eqasim.core.simulation.mode_choice.utilities.predictors.PredictorUtils;
 import org.eqasim.switzerland.ch_cmdp.mode_choice.parameters.SwissCmdpModeParameters;
 import org.eqasim.switzerland.ch_cmdp.mode_choice.utilities.variables.SwissPersonVariables;
@@ -44,6 +43,37 @@ public class Utils {
 
     public static boolean destinationIsWork(DiscreteModeChoiceTrip trip) {
         return WORK.equals(trip.getDestinationActivity().getType()) || WORK_SECONDARY.equals(trip.getDestinationActivity().getType());
+    }
+
+    public static boolean originIsWork(DiscreteModeChoiceTrip trip) {
+        return WORK.equals(trip.getOriginActivity().getType()) || WORK_SECONDARY.equals(trip.getOriginActivity().getType());
+    }
+
+    /** Survey origin_home is a coordinate match; the passenger-specific control instead uses activity purpose. */
+    public static boolean originAtHome(DiscreteModeChoiceTrip trip, SwissPersonVariables person) {
+        var origin = trip.getOriginActivity().getCoord();
+        return origin != null && person.homeLocation != null
+                && origin.getX() == person.homeLocation.getX() && origin.getY() == person.homeLocation.getY();
+    }
+
+    /** The production model centers age at 40 years and scales it by ten years. */
+    public static double ageCurve(double age, double linear, double curvature) {
+        double centered = (age - 40.0) / 10.0;
+        return linear * centered + curvature * centered * centered;
+    }
+
+    public static double incomeCurve(double income, double reference, double linear, double curvature) {
+        double centered = income / reference - 1.0;
+        return linear * centered + curvature * centered * centered;
+    }
+
+    public static double shortDistanceCurve(DiscreteModeChoiceTrip trip, double exponent) {
+        return positivePower(Math.max(1.0 - PredictorUtils.calculateEuclideanDistance_km(trip) / 5.0, 0.0), exponent);
+    }
+
+    /** Match the JAX/Biogeme guarded power: nonpositive bases contribute exactly zero. */
+    public static double positivePower(double value, double exponent) {
+        return value > 0.0 ? Math.pow(value, exponent) : 0.0;
     }
 
     public static boolean destinationIsEducation(DiscreteModeChoiceTrip trip) {
@@ -161,13 +191,8 @@ public class Utils {
     }
 
     public static double interaction(double distance_km, double income_CHF, SwissCmdpModeParameters parameters){
-        double interactionDistance = EstimatorUtils.interaction(distance_km,
-                parameters.referenceEuclideanDistance_km, parameters.lambdaCostEuclideanDistance);
-
-        double interactionIncome = EstimatorUtils.interaction(income_CHF,
-                parameters.referenceIncome, parameters.lambdaCostIncome);
-
-        return interactionDistance * interactionIncome;
+        return positivePower(distance_km / parameters.referenceEuclideanDistance_km, parameters.lambdaCostEuclideanDistance)
+                * positivePower(income_CHF / parameters.referenceIncome, parameters.lambdaCostIncome);
     }
 
     public static double getDensitiesAtDestination(DiscreteModeChoiceTrip trip, SwissCmdpModeParameters parameters) {
@@ -206,6 +231,11 @@ public class Utils {
 
     public static int getDestinationPtQuality(DiscreteModeChoiceTrip trip) {
         Object ovgk = trip.getDestinationActivity().getAttributes().getAttribute("ovgk");
+        return getPtQuality(ovgk == null ? null : ovgk.toString());
+    }
+
+    public static int getOriginPtQuality(DiscreteModeChoiceTrip trip) {
+        Object ovgk = trip.getOriginActivity().getAttributes().getAttribute("ovgk");
         return getPtQuality(ovgk == null ? null : ovgk.toString());
     }
 

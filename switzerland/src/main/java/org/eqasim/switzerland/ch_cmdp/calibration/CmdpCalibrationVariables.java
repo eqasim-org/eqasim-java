@@ -26,7 +26,10 @@ public final class CmdpCalibrationVariables {
         Object canton = person.getAttributes().getAttribute("cantonName");
         attributes.put("canton", canton instanceof String value ? value : "");
 
-        attributes.put("originHome", Utils.originIsHome(trip) ? "1" : "0");
+        boolean originHome = Utils.originAtHome(trip, personVariables);
+        attributes.put("originHome", originHome ? "1" : "0");
+        attributes.put("passengerOriginHome", Utils.originIsHome(trip) ? "1" : "0");
+        attributes.put("originWork", Utils.originIsWork(trip) ? "1" : "0");
         attributes.put("destinationWork", Utils.destinationIsWork(trip) ? "1" : "0");
         attributes.put("destinationHome", Utils.destinationIsHome(trip) ? "1" : "0");
         attributes.put("destinationEducation", Utils.destinationIsEducation(trip) ? "1" : "0");

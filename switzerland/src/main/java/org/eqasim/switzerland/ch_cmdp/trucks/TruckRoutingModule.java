@@ -9,6 +9,7 @@ import org.matsim.core.controler.AbstractModule;
 public final class TruckRoutingModule extends AbstractModule {
     @Override public void install() {
         bind(borderCrossingLinks.class).in(Singleton.class);
+        bind(TruckLinkData.class).in(Singleton.class);
         addTravelTimeBinding(TransportMode.truck).to(TruckTravelTime.class).in(Singleton.class);
         addTravelDisutilityFactoryBinding(TransportMode.truck).to(TruckTravelDisutilityFactory.class).in(Singleton.class);
     }

@@ -7,6 +7,8 @@ import java.util.List;
 import java.util.Set;
 
 import org.eqasim.core.components.transit.departure.DepartureFinder;
+import org.eqasim.core.components.config.EqasimConfigGroup;
+import org.eqasim.core.components.traffic.EqasimTrafficModule;
 import org.eqasim.core.scenario.cutter.RunScenarioCutter;
 import org.eqasim.core.scenario.cutter.ScenarioWriter;
 import org.eqasim.core.simulation.EqasimConfigurator;
@@ -45,9 +47,14 @@ public class TestRunScenarioCutterRoutes {
     /** Exercise MATSim injection and the actual CLI without unrelated mode-choice datasets. */
     public static class MinimalConfigurator extends EqasimConfigurator {
         public MinimalConfigurator(CommandLine commandLine) { super(commandLine); }
-        @Override public void updateConfig(Config config) { }
+        @Override public void updateConfig(Config config) {
+            if (config.routing().getNetworkModes().contains("bike")) ConfigUtils.addOrGetModule(config, EqasimConfigGroup.class);
+        }
         @Override public void configureScenario(Scenario scenario) { }
         @Override public void configureController(Controler controller) {
+            if (controller.getConfig().routing().getNetworkModes().contains("bike")) {
+                controller.addOverridingModule(new EqasimTrafficModule());
+            }
             controller.addOverridingModule(new AbstractModule() {
                 @Override public void install() {
                     bind(DepartureFinder.class).toInstance((r, a, e, t) -> {
@@ -63,6 +70,30 @@ public class TestRunScenarioCutterRoutes {
     }
 
     @Test public void skipRoutingWritesValidRoutesAndRepeatedCutPreservesThem() throws Exception {
+        cutAndReload("car");
+    }
+
+    @Test public void missingBikeRouteIsPreparedBeforeValidationEvenWhenFinalRoutingIsSkipped() throws Exception {
+        cutAndReload("bike");
+    }
+
+    @Test public void terminalConnectorsSurviveCutReloadAndFinalRouting() throws Exception {
+        cutAndReload("car", true);
+    }
+
+    @Test public void finalRoutingUsesLegalOutsideApproachToRestrictedDestination() throws Exception {
+        cutAndReload("car", false, true);
+    }
+
+    private void cutAndReload(String mode) throws Exception {
+        cutAndReload(mode, false);
+    }
+
+    private void cutAndReload(String mode, boolean terminals) throws Exception {
+        cutAndReload(mode, terminals, false);
+    }
+
+    private void cutAndReload(String mode, boolean terminals, boolean restrictedDestination) throws Exception {
         Path input = temporary.newFolder("input").toPath();
         Path shape = input.resolve("extent.gpkg");
         writeShape(shape);
@@ -71,6 +102,11 @@ public class TestRunScenarioCutterRoutes {
         config.routing().getOrCreateModeRoutingParams("outside").setTeleportedModeSpeed(1000.0);
         config.routing().getOrCreateModeRoutingParams("walk").setTeleportedModeSpeed(1.0);
         config.qsim().setVehiclesSource(org.matsim.core.config.groups.QSimConfigGroup.VehiclesSource.fromVehiclesData);
+        if (mode.equals("bike")) {
+            config.routing().setNetworkModes(List.of("car", "bike"));
+            config.routing().removeTeleportedModeParams("bike");
+            config.qsim().setMainModes(List.of("car", "bike"));
+        }
         config.network().setInputFile("network.xml.gz"); config.plans().setInputFile("population.xml.gz");
         config.facilities().setInputFile("facilities.xml.gz"); config.vehicles().setVehiclesFile("vehicles.xml.gz");
         config.transit().setVehiclesFile("transit_vehicles.xml.gz");
@@ -91,7 +127,45 @@ public class TestRunScenarioCutterRoutes {
                         network.getNodes().get(Id.createNodeId(reverse ? i + 1 : i)),
                         network.getNodes().get(Id.createNodeId(reverse ? i : i + 1)));
                 link.setLength(xs[i + 1] - xs[i]); link.setFreespeed(10); link.setCapacity(1000);
-                link.setNumberOfLanes(1); link.setAllowedModes(Set.of("car")); network.addLink(link);
+                link.setNumberOfLanes(1); link.setAllowedModes(Set.of("car", "bike")); network.addLink(link);
+            }
+        }
+        if (restrictedDestination) {
+            network.addNode(factory.createNode(Id.createNodeId("detour"), new Coord(19800, 3000)));
+            var detourIn = factory.createLink(Id.createLinkId("detour_in"), network.getNodes().get(Id.createNodeId(1)),
+                    network.getNodes().get(Id.createNodeId("detour")));
+            var detourOut = factory.createLink(Id.createLinkId("detour_out"), network.getNodes().get(Id.createNodeId("detour")),
+                    network.getNodes().get(Id.createNodeId(2)));
+            for (var link : List.of(detourIn, detourOut)) {
+                link.setAllowedModes(Set.of("car", "bike")); link.setLength(11000); link.setFreespeed(10);
+                link.setCapacity(2000); link.setNumberOfLanes(1); network.addLink(link);
+            }
+            org.matsim.core.network.NetworkUtils.getOrCreateDisallowedNextLinks(network.getLinks().get(Id.createLinkId(1)))
+                    .addDisallowedLinkSequence("car", List.of(Id.createLinkId(2)));
+        }
+        if (terminals) {
+            // Input cleaning belongs to the cutter: an unused outside branch has no legal car return.
+            network.addNode(factory.createNode(Id.createNodeId("unused_dead_end"), new Coord(45000, 1000)));
+            var towardsDeadEnd = factory.createLink(Id.createLinkId("unused_to_dead_end"),
+                    network.getNodes().get(Id.createNodeId(3)), network.getNodes().get(Id.createNodeId("unused_dead_end")));
+            var fromDeadEnd = factory.createLink(Id.createLinkId("unused_from_dead_end"),
+                    network.getNodes().get(Id.createNodeId("unused_dead_end")), network.getNodes().get(Id.createNodeId(3)));
+            for (var link : List.of(towardsDeadEnd, fromDeadEnd)) {
+                link.setAllowedModes(Set.of("car")); link.setLength(25000); link.setFreespeed(10);
+                link.setCapacity(2000); link.setNumberOfLanes(1); network.addLink(link);
+            }
+            org.matsim.core.network.NetworkUtils.getOrCreateDisallowedNextLinks(towardsDeadEnd)
+                    .addDisallowedLinkSequence("car", List.of(fromDeadEnd.getId()));
+            network.addNode(factory.createNode(Id.createNodeId("entry"), new Coord(-500, 0)));
+            network.addNode(factory.createNode(Id.createNodeId("exit"), new Coord(20500, 0)));
+            var entrance = factory.createLink(Id.createLinkId("borderEndpoint:in:123:part"),
+                    network.getNodes().get(Id.createNodeId("entry")), network.getNodes().get(Id.createNodeId(0)));
+            var exit = factory.createLink(Id.createLinkId("borderEndpoint:out:456:part"),
+                    network.getNodes().get(Id.createNodeId(3)), network.getNodes().get(Id.createNodeId("exit")));
+            for (var link : List.of(entrance, exit)) {
+                link.setAllowedModes(Set.of("car")); link.setLength(600); link.setFreespeed(10);
+                link.setCapacity(2000); link.setNumberOfLanes(1); link.getAttributes().putAttribute("borderEndpoint", "true");
+                network.addLink(link);
             }
         }
         var person = scenario.getPopulation().getFactory().createPerson(Id.createPersonId("person"));
@@ -99,46 +173,94 @@ public class TestRunScenarioCutterRoutes {
         for (boolean origin : List.of(true, false)) {
             var facility = scenario.getActivityFacilities().getFactory().createActivityFacility(
                     Id.create(origin ? "origin" : "destination", org.matsim.facilities.ActivityFacility.class),
-                    new Coord(origin ? -100 : 20100, 0), Id.createLinkId(origin ? 0 : 2));
+                    new Coord(origin ? -100 : 20100, 0), terminals ? Id.createLinkId(origin
+                            ? "borderEndpoint:in:123:part" : "borderEndpoint:out:456:part") : Id.createLinkId(origin ? 0 : 2));
             facility.addActivityOption(scenario.getActivityFacilities().getFactory().createActivityOption("outside"));
             scenario.getActivityFacilities().addActivityFacility(facility);
             var activity = PopulationUtils.createActivityFromCoordAndLinkId("outside", facility.getCoord(), facility.getLinkId());
             activity.setFacilityId(facility.getId());
             if (origin) {
                 activity.setEndTime(100); plan.addActivity(activity);
-                plan.addLeg(walk(100, 200, 0, 0));
+                var access = walk(100, 200, 0, 0, mode);
+                access.getRoute().setStartLinkId(facility.getLinkId());
+                plan.addLeg(access);
                 plan.addActivity(interaction(100, 0, 300));
-                var car = PopulationUtils.createLeg("car"); car.setRoutingMode("car");
+                var car = PopulationUtils.createLeg(mode); car.setRoutingMode(mode);
                 car.setDepartureTime(300); car.setTravelTime(2000);
                 var route = (NetworkRoute) new LinkNetworkRouteFactory().createRoute(Id.createLinkId(0), Id.createLinkId(2));
                 route.setLinkIds(Id.createLinkId(0), List.of(Id.createLinkId(1)), Id.createLinkId(2));
                 route.setVehicleId(Id.createVehicleId("vehicle")); route.setDistance(19800); route.setTravelTime(2000);
-                car.setRoute(route); plan.addLeg(car);
+                if (!mode.equals("bike")) car.setRoute(route);
+                plan.addLeg(car);
                 plan.addActivity(interaction(19900, 2, 2300));
-                plan.addLeg(walk(2300, 200, 2, 2));
-            } else plan.addActivity(activity);
+                plan.addLeg(walk(2300, 200, 2, 2, mode));
+            } else {
+                ((Leg) plan.getPlanElements().getLast()).getRoute().setEndLinkId(facility.getLinkId());
+                plan.addActivity(activity);
+            }
         }
         person.addPlan(plan); scenario.getPopulation().addPerson(person);
         var selected = PopulationUtils.createPlan(person); PopulationUtils.copyFromTo(plan, selected);
         selected.getAttributes().putAttribute("selected-plan-marker", "preserved");
         person.addPlan(selected); person.setSelectedPlan(selected);
         var type = VehicleUtils.createVehicleType(Id.create("car", org.matsim.vehicles.VehicleType.class));
-        type.setNetworkMode("car"); scenario.getVehicles().addVehicleType(type);
+        type.setNetworkMode(mode); scenario.getVehicles().addVehicleType(type);
         scenario.getVehicles().addVehicle(VehicleUtils.createVehicle(Id.createVehicleId("vehicle"), type));
-        VehicleUtils.insertVehicleIdsIntoAttributes(person, java.util.Map.of("car", Id.createVehicleId("vehicle")));
+        VehicleUtils.insertVehicleIdsIntoAttributes(person, java.util.Map.of(mode, Id.createVehicleId("vehicle")));
         new ScenarioWriter(config, scenario, "").run(input.toFile());
+        Double bikeDeparture = null;
         for (String outputName : List.of("first", "second", "rerouted")) {
             Path output = temporary.getRoot().toPath().resolve(outputName);
             RunScenarioCutter.main(new String[] {"--config-path", input.resolve("config.xml").toString(),
                     "--extent-path", shape.toString(), "--output-path", output.toString(), "--threads", "1",
-                    "--skip-routing", Boolean.toString(!outputName.equals("rerouted")),
+                    "--skip-routing", Boolean.toString(!restrictedDestination && !outputName.equals("rerouted")),
                     "--eqasim-configurator", MinimalConfigurator.class.getName()});
             var reloaded = ScenarioUtils.loadScenario(ConfigUtils.loadConfig(output.resolve("config.xml").toString()));
+            if (terminals) {
+                assertNull(reloaded.getNetwork().getLinks().get(Id.createLinkId("unused_to_dead_end")));
+                for (String id : List.of("borderEndpoint:in:123:part", "borderEndpoint:out:456:part")) {
+                    var reverse = reloaded.getNetwork().getLinks().get(Id.createLinkId("duplicate:" + id));
+                    assertNotNull(reverse); assertEquals(Set.of("car"), reverse.getAllowedModes());
+                    assertEquals(1, reverse.getFreespeed(), 0); assertEquals(1, reverse.getCapacity(), 0);
+                }
+                assertEquals(2, reloaded.getNetwork().getLinks().keySet().stream()
+                        .filter(id -> id.toString().startsWith("duplicate:borderEndpoint:")).count());
+            }
             var elements = reloaded.getPopulation().getPersons().get(person.getId()).getSelectedPlan().getPlanElements();
             assertEquals("preserved", reloaded.getPopulation().getPersons().get(person.getId()).getSelectedPlan()
                     .getAttributes().getAttribute("selected-plan-marker"));
-            if (outputName.equals("rerouted")) {
-                assertTrue(elements.stream().anyMatch(e -> e instanceof Leg leg && leg.getMode().equals("car")));
+            if (outputName.equals("rerouted") || restrictedDestination) {
+                assertTrue(elements.stream().anyMatch(e -> e instanceof Leg leg && leg.getMode().equals(mode)
+                        && leg.getRoute() instanceof NetworkRoute));
+                if (restrictedDestination) {
+                    // A repeated cut splits the outside excursion into separate car segments.
+                    var used = new java.util.HashSet<Id<org.matsim.api.core.v01.network.Link>>();
+                    for (var element : elements) if (element instanceof Leg leg && leg.getMode().equals("car")) {
+                        var route = (NetworkRoute) leg.getRoute();
+                        used.add(route.getStartLinkId()); used.addAll(route.getLinkIds()); used.add(route.getEndLinkId());
+                    }
+                    assertTrue(outputName + ": " + used, used.containsAll(List.of(Id.createLinkId("detour_in"), Id.createLinkId("detour_out"))));
+                    input = output;
+                }
+                if (terminals) {
+                    for (String id : List.of("borderEndpoint:in:123:part", "borderEndpoint:out:456:part")) {
+                        var link = reloaded.getNetwork().getLinks().get(Id.createLinkId(id)); assertNotNull(link);
+                        assertEquals(Set.of("car"), link.getAllowedModes());
+                        assertEquals("true", link.getAttributes().getAttribute("borderEndpoint"));
+                    }
+                }
+                continue;
+            }
+            if (mode.equals("bike")) {
+                var bike = elements.stream().filter(e -> e instanceof Leg leg && leg.getMode().equals("bike"))
+                        .map(e -> (Leg) e).findFirst().orElseThrow();
+                assertTrue(bike.getRoute() instanceof NetworkRoute);
+                assertEquals(List.of(Id.createLinkId(1)), ((NetworkRoute) bike.getRoute()).getLinkIds());
+                assertEquals(Id.createVehicleId("vehicle"), ((NetworkRoute) bike.getRoute()).getVehicleId());
+                assertTrue(bike.getDepartureTime().seconds() >= 100);
+                if (bikeDeparture == null) bikeDeparture = bike.getDepartureTime().seconds();
+                else assertEquals(bikeDeparture, bike.getDepartureTime().seconds(), 0);
+                input = output;
                 continue;
             }
             assertEquals(7, elements.size());
@@ -159,8 +281,8 @@ public class TestRunScenarioCutterRoutes {
         a.setEndTime(end); a.setMaximumDuration(0); return a;
     }
 
-    private Leg walk(double departure, double duration, int start, int end) {
-        var leg = PopulationUtils.createLeg("walk"); leg.setRoutingMode("car");
+    private Leg walk(double departure, double duration, int start, int end, String mode) {
+        var leg = PopulationUtils.createLeg("walk"); leg.setRoutingMode(mode);
         leg.setDepartureTime(departure); leg.setTravelTime(duration);
         var route = RouteUtils.createGenericRouteImpl(Id.createLinkId(start), Id.createLinkId(end));
         route.setDistance(200); route.setTravelTime(duration); leg.setRoute(route); return leg;

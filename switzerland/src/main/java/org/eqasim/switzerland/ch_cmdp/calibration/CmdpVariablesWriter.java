@@ -29,17 +29,18 @@ public class CmdpVariablesWriter extends StandardVariablesWriter {
     }
     private static final List<String> COMMON = List.of(
             "euclideanDistance_km", "age", "sex", "region", "retired", "junior", "lowIncome", "highIncome",
-            "income", "canton", "originHome", "destinationWork", "destinationHome", "destinationEducation",
+            "income", "canton", "originHome", "originWork", "destinationWork", "destinationHome", "destinationEducation",
             "destinationShopping", "destinationLeisure", "destinationOther", "urbanDestination",
             "urbancoreDestination", "shortDistance", "longDistance", "employeeDensity", "companiesDensity",
             "populationDensity", "densitiesAvailable");
     private static final Map<String, List<String>> MODE_COLUMNS = Map.of(
             "car", List.of("carOwnershipRatio", "suburbanDestination", "destinationCity", "carASC",
                     "travelTime_min", "parking_searching_duration_min", "cost_MU", "parking_cost_MU"),
-            "pt", List.of("homePtQuality", "destinationPtQuality", "ptRegionalRadius_km",
+            "pt", List.of("homePtQuality", "originPtQuality", "destinationPtQuality", "ptRegionalRadius_km",
                     "accessEgressTime_min", "inVehicleTime_min", "waitingTime_min", "numberOfLineSwitches", "cost_MU"),
             "bike", List.of("travelTime_min"), "walk", List.of("travelTime_min"),
-            "car_passenger", List.of("drivingLicense", "veryLongDistance", "carOwnershipRatio", "hasCar", "travelTime_min"));
+            "car_passenger", List.of("drivingLicense", "veryLongDistance", "carOwnershipRatio", "hasCar", "travelTime_min",
+                    "distance_km", "previousPassenger", "anyPreviousPassenger", "passengerOriginHome"));
     private static final Map<String, List<String>> COLUMNS = MODE_COLUMNS.entrySet().stream().collect(
             java.util.stream.Collectors.toUnmodifiableMap(Map.Entry::getKey, entry -> {
                 List<String> columns = new ArrayList<>(COMMON);

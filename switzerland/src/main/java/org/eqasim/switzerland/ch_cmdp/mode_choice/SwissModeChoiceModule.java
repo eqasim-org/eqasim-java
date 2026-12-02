@@ -146,6 +146,7 @@ public class SwissModeChoiceModule extends AbstractEqasimExtension {
 		}
 
 		ParameterDefinition.applyCommandLine("mode-parameter", commandLine, parameters);
+		parameters.validateUtilityModel();
 		return parameters;
 	}
 

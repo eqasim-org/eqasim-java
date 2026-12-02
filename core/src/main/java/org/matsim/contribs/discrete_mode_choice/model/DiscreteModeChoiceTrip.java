@@ -12,9 +12,9 @@ import org.matsim.utils.objectattributes.attributable.Attributes;
  * such as the origin and destination activity and the mode that has initially
  * been used to cover the trip.
  *
- * Local compatibility override for MATSim 2026.0-2025w33. Only the trip-key
- * hash calculation differs from that dependency; the public API and reference
- * equality remain unchanged. Recheck this
+	 * Local compatibility override for MATSim 2026.0-2025w33. The trip-key
+	 * hash calculation is corrected and tour-based models supply a tour-history
+	 * boundary. Existing constructors and reference equality remain unchanged. Recheck this
  * override when upgrading MATSim.
  *
  * @author sebhoerl
@@ -29,6 +29,7 @@ public final class DiscreteModeChoiceTrip {
 
 	private final int hashCode;
 	private final int index;
+	private int tourStartIndex;
 
 	public DiscreteModeChoiceTrip(Activity originActivity, Activity destinationActivity, String initialMode,
 			List<? extends PlanElement> initialElements, int personHash, int tripHash, int index, Attributes tripAttributes) {
@@ -81,6 +82,14 @@ public final class DiscreteModeChoiceTrip {
 
 	public int getIndex() {
 		return index;
+	}
+
+	/** Zero-based position of this tour's first trip in the complete candidate sequence. */
+	public int getTourStartIndex() { return tourStartIndex; }
+
+	public void setTourStartIndex(int tourStartIndex) {
+		if (tourStartIndex < 0) throw new IllegalArgumentException("Tour start index must be nonnegative");
+		this.tourStartIndex = tourStartIndex;
 	}
 
 	public Attributes getTripAttributes() {

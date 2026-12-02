@@ -9,9 +9,10 @@ import org.eqasim.switzerland.ch_cmdp.tolls.Tolls;
 import org.eqasim.switzerland.ch_cmdp.tolls.MarginalCostOfTolls;
 import org.eqasim.switzerland.ch_cmdp.tolls.borderCrossingLinks;
 import org.matsim.core.router.util.TravelTime;
+import org.eqasim.core.components.routing.MinimumCostKeyProvider;
 
 /** Self-contained truck cost in seconds. Edit the formula/helpers here to change truck preferences. */
-public final class TruckTravelDisutility implements TravelDisutility {
+public final class TruckTravelDisutility implements TravelDisutility, MinimumCostKeyProvider {
     private final TravelTime travelTime;
     private final double distanceWeight;
     private final double sigma;
@@ -19,9 +20,22 @@ public final class TruckTravelDisutility implements TravelDisutility {
     private final Tolls tolls;
     private final MarginalCostOfTolls marginalCostOfTolls;
     private final borderCrossingLinks borderCrossings;
+    private final TruckLinkData linkData;
+    private record MinimumCosts(double distanceWeight, boolean noisy,
+            borderCrossingLinks borders, TruckLinkData linkData) { }
+
+    @Override public Object minimumCostKey() {
+        return new MinimumCosts(distanceWeight, sigma > 1e-6, borderCrossings, linkData);
+    }
 
     public TruckTravelDisutility(TravelTime travelTime, double distanceWeight, double sigma, long seed,
             Tolls tolls, MarginalCostOfTolls marginalCostOfTolls, borderCrossingLinks borderCrossings) {
+        this(travelTime, distanceWeight, sigma, seed, tolls, marginalCostOfTolls, borderCrossings, null);
+    }
+
+    TruckTravelDisutility(TravelTime travelTime, double distanceWeight, double sigma, long seed,
+            Tolls tolls, MarginalCostOfTolls marginalCostOfTolls, borderCrossingLinks borderCrossings,
+            TruckLinkData linkData) {
         this.travelTime = travelTime;
         this.distanceWeight = distanceWeight;
         this.sigma = sigma;
@@ -29,6 +43,7 @@ public final class TruckTravelDisutility implements TravelDisutility {
         this.tolls = tolls;
         this.marginalCostOfTolls = marginalCostOfTolls;
         this.borderCrossings = borderCrossings;
+        this.linkData = linkData;
     }
 
     @Override public double getLinkTravelDisutility(Link link, double time, Person person, Vehicle vehicle) {
@@ -37,7 +52,7 @@ public final class TruckTravelDisutility implements TravelDisutility {
         double distanceCost = distanceCost(link);
         return (timeCost + distanceCost) * routingMultiplier(link, person)
                 // + tollCost(link, vehicle)
-                + roadClassPenalty(link)
+                + cachedRoadClassPenalty(link)
                 + borderCrossings.getDisutility(link);
     }
 
@@ -45,7 +60,7 @@ public final class TruckTravelDisutility implements TravelDisutility {
         // Tolls are nonnegative. Account for the random multiplier's floor to keep ALT bounds valid.
         double minimumMultiplier = sigma > 1e-6 ? 1e-3 : 1.0;
         return (link.getLength() / link.getFreespeed() + distanceCost(link)) * minimumMultiplier
-                + roadClassPenalty(link) + borderCrossings.getDisutility(link);
+                + cachedRoadClassPenalty(link) + borderCrossings.getDisutility(link);
     }
 
     private double distanceCost(Link link) { return distanceWeight * (link.getLength() / 100.0); }
@@ -62,14 +77,10 @@ public final class TruckTravelDisutility implements TravelDisutility {
 
     /** Read current freespeed on every call so freespeed calibration cannot leave stale penalties. */
     public static double roadClassPenalty(Link link) {
-        Object highway = link.getAttributes().getAttribute("osm:way:highway");
-        double fraction = switch (highway == null ? "" : highway.toString()) {
-            case "motorway", "motorway_link", "trunk", "trunk_link", "primary", "primary_link" -> 0.0;
-            case "secondary", "secondary_link" -> 0.10;
-            case "tertiary", "tertiary_link" -> 0.15;
-            default -> 0.20;
-        };
-        // Keep the surcharge time-independent, including for the router's lower-bound calculation.
-        return fraction == 0 ? 0 : fraction * link.getLength() / link.getFreespeed();
+        return TruckLinkData.penalty(link, TruckLinkData.category(link));
+    }
+
+    private double cachedRoadClassPenalty(Link link) {
+        return linkData == null ? roadClassPenalty(link) : linkData.roadClassPenalty(link);
     }
 }

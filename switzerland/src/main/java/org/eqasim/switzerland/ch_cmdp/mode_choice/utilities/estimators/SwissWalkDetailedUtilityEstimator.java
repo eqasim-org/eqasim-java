@@ -55,7 +55,13 @@ public class SwissWalkDetailedUtilityEstimator extends WalkUtilityEstimator {
     }
 
     protected double estimateAgeUtility(SwissPersonVariables personVariables) {
-        return parameters.walk.betaAge_u * Math.max(0.0, personVariables.age_a - 17) / parameters.ageScale_year;
+        return Utils.ageCurve(personVariables.age_a, parameters.walk.betaAgeLinear_u,
+                parameters.walk.betaAgeCurvature_u);
+    }
+
+    protected double estimateIncomeUtility(SwissPersonVariables personVariables) {
+        return Utils.incomeCurve(personVariables.income, parameters.incomeCurveReference_CHF,
+                parameters.walk.betaIncomeLinear_u, parameters.walk.betaIncomeCurvature_u);
     }
 
     protected double estimateSexUtility(SwissPersonVariables personVariables) {
@@ -63,11 +69,12 @@ public class SwissWalkDetailedUtilityEstimator extends WalkUtilityEstimator {
     }
 
     protected double estimateShortDistanceUtility(DiscreteModeChoiceTrip trip) {
-        return Utils.isShortDistanceTrip(trip, parameters)? parameters.walk.betaShortDistance_u :0.0;
+        return parameters.walk.betaShortDistance_u * Utils.shortDistanceCurve(trip,
+                parameters.walk.shortDistanceExponent);
     }
 
-    protected double estimateHomeOriginUtility(DiscreteModeChoiceTrip trip) {
-        return Utils.originIsHome(trip) ? parameters.walk.betaOriginHome_u : 0.0;
+    protected double estimateHomeOriginUtility(DiscreteModeChoiceTrip trip, SwissPersonVariables personVariables) {
+        return Utils.originAtHome(trip, personVariables) ? parameters.walk.betaOriginHome_u : 0.0;
     }
 
     protected double estimateUrbanDestinationUtility(DiscreteModeChoiceTrip trip) {
@@ -76,10 +83,6 @@ public class SwissWalkDetailedUtilityEstimator extends WalkUtilityEstimator {
 
     protected double estimateWorkDestinationUtility(DiscreteModeChoiceTrip trip) {
         return Utils.destinationIsWork(trip) ? parameters.walk.betaDestinationWork_u : 0.0;
-    }
-
-    protected double estimateLongDistanceUtility(DiscreteModeChoiceTrip trip) {
-        return Utils.isLongDistanceTrip(trip, parameters)? parameters.walk.betaLongDistance_u :0.0;
     }
 
     protected double estimateCantonUtility(Person person) {
@@ -114,22 +117,6 @@ public class SwissWalkDetailedUtilityEstimator extends WalkUtilityEstimator {
         return Utils.destinationIsUrbanCore(trip) ? parameters.walk.betaUrbancoreDestination_u : 0.0;
     }
 
-    protected double estimateRetiredUtility(SwissPersonVariables personVariables) {
-        return Utils.isRetired(personVariables) ? parameters.walk.betaRetired_u : 0.0;
-    }
-
-    protected double estimateJuniorUtility(SwissPersonVariables personVariables) {
-        return Utils.isJunior(personVariables) ? parameters.walk.betaJunior_u : 0.0;
-    }
-
-    protected double estimateLowIncomeUtility(SwissPersonVariables personVariables) {
-        return Utils.isLowIncome(personVariables, parameters) ? parameters.walk.betaLowIncome_u : 0.0;
-    }
-
-    protected double estimateHighIncomeUtility(SwissPersonVariables personVariables) {
-        return Utils.isHighIncome(personVariables, parameters) ? parameters.walk.betaHighIncome_u : 0.0;
-    }
-
     protected double estimateDensitiesUtility(DiscreteModeChoiceTrip trip) {
         double aggregatedDensities = Utils.getDensitiesAtDestination(trip, parameters);
         return parameters.walk.betaDensities_u * aggregatedDensities;
@@ -145,11 +132,8 @@ public class SwissWalkDetailedUtilityEstimator extends WalkUtilityEstimator {
         utility += estimateTravelTimeUtility(variables);
         // person attributes
         utility += estimateAgeUtility(personVariables);
+        utility += estimateIncomeUtility(personVariables);
         utility += estimateSexUtility(personVariables);
-        utility += estimateRetiredUtility(personVariables);
-        utility += estimateJuniorUtility(personVariables);
-        utility += estimateLowIncomeUtility(personVariables);
-        utility += estimateHighIncomeUtility(personVariables);
         // purposes
         utility += estimateHomeDestinationUtility(trip);
         utility += estimateWorkDestinationUtility(trip);
@@ -158,14 +142,13 @@ public class SwissWalkDetailedUtilityEstimator extends WalkUtilityEstimator {
         utility += estimateLeisureDestinationUtility(trip);
         utility += estimateOtherDestinationUtility(trip);
         // origin
-        utility += estimateHomeOriginUtility(trip);
+        utility += estimateHomeOriginUtility(trip, personVariables);
         // destination
         utility += estimateDensitiesUtility(trip);
         // region
         utility += estimateRegionalUtility(personVariables);
         // distance
         utility += estimateShortDistanceUtility(trip);
-        utility += estimateLongDistanceUtility(trip);
         // location
         utility += estimateUrbanDestinationUtility(trip);
         utility += estimateUrbancoreDestinationUtility(trip);

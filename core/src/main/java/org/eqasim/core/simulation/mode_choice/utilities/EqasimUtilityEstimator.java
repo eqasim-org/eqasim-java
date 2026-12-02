@@ -15,7 +15,7 @@ import org.matsim.core.router.TripRouter;
 import org.matsim.core.utils.timing.TimeInterpretation;
 import org.matsim.facilities.ActivityFacilities;
 
-public class EqasimUtilityEstimator extends AbstractTripRouterEstimator {
+public class EqasimUtilityEstimator extends AbstractTripRouterEstimator implements TripEstimatorCacheContext {
 	private final Map<String, UtilityEstimator> estimators;
 	private final UtilityPenalty utilityPenalty;
 	private final EpsilonProvider epsilonProvider;
@@ -37,10 +37,16 @@ public class EqasimUtilityEstimator extends AbstractTripRouterEstimator {
 		if (estimator == null) {
 			throw new IllegalStateException(String.format("No estimator registered for mode '%s'", mode));
 		} else {
-			double utility = estimator.estimateUtility(person, trip, elements);
+			double utility = estimator.estimateUtility(person, trip, previousTrips, elements);
 			utility += epsilonProvider.getEpsilon(person.getId(), trip.getIndex(), mode);
 			utility -= utilityPenalty.calculatePenalty(mode, person, trip, elements);
 			return utility;
 		}
+	}
+
+	@Override
+	public long getCacheContext(Person person, String mode, DiscreteModeChoiceTrip trip, List<TripCandidate> previousTrips) {
+		UtilityEstimator estimator = estimators.get(mode);
+		return estimator == null ? 0L : estimator.getCacheContext(person, trip, previousTrips);
 	}
 }

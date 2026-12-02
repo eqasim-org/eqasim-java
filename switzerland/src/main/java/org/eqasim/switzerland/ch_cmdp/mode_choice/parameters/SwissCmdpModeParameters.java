@@ -15,6 +15,21 @@ public class SwissCmdpModeParameters extends SwissModeParameters {
 
     public final SwissParking parking = new SwissParking();
 
+    // Informational metadata accepted from Python YAML exports; it never selects the utility formulation.
+    public double utilityModelVersion = 2.0;
+    public double incomeCurveReference_CHF = 5000.0;
+
+    /** Reject invalid production utility scales before mode-choice workers start. */
+    public void validateUtilityModel() {
+        for (double value : new double[] {timeScale_min, distanceScale_km, incomeCurveReference_CHF,
+                referenceIncome, referenceEuclideanDistance_km, pt.transferPeak_km, pt.transferCountPower,
+                pt.transferShape, car.shortDistanceExponent, pt.shortDistanceExponent,
+                bike.shortDistanceExponent, walk.shortDistanceExponent, cp.shortDistanceExponent}) {
+            if (!Double.isFinite(value) || value <= 0.0)
+                throw new IllegalArgumentException("Current DMC utility scales and curve powers must be finite and positive");
+        }
+    }
+
     public double lambdaCostIncome = 0.0;
     public double referenceIncome = 0.0;
 
@@ -37,6 +52,12 @@ public class SwissCmdpModeParameters extends SwissModeParameters {
     public double veryLongDistance_km = 30.0;
 
     public static class SwissBikeParameters {
+        public double betaAgeLinear_u = 0.0;
+        public double betaAgeCurvature_u = 0.0;
+        public double betaIncomeLinear_u = 0.0;
+        public double betaIncomeCurvature_u = 0.0;
+        public double shortDistanceExponent = 2.0;
+
         public double alpha_u = 0.0;
         public double betaTravelTime_u_min = 0.0;
         public double travelTimeExponent = 1.0;
@@ -64,6 +85,12 @@ public class SwissCmdpModeParameters extends SwissModeParameters {
     }
 
     public static class SwissCarParameters {
+        public double betaAgeLinear_u = 0.0;
+        public double betaAgeCurvature_u = 0.0;
+        public double betaIncomeLinear_u = 0.0;
+        public double betaIncomeCurvature_u = 0.0;
+        public double shortDistanceExponent = 2.0;
+
         public double alpha_u = 0.0;
         public double betaTravelTime_u_min = 0.0;
         public double travelTimeExponent = 1.0;
@@ -109,6 +136,18 @@ public class SwissCmdpModeParameters extends SwissModeParameters {
     }
 
     public static class SwissPTParameters {
+        public double betaOriginPtQuality_u = 0.0;
+        public double originPtQualityExponent = 1.0;
+        public double transferPeak_km = 7.0;
+        public double transferCountPower = 0.65;
+        public double transferAmplitude = 0.5;
+        public double transferShape = 2.0;
+        public double betaAgeLinear_u = 0.0;
+        public double betaAgeCurvature_u = 0.0;
+        public double betaIncomeLinear_u = 0.0;
+        public double betaIncomeCurvature_u = 0.0;
+        public double shortDistanceExponent = 2.0;
+
         public double alpha_u = 0.0;
 
         public double betaLineSwitch_u = 0.0;
@@ -151,6 +190,12 @@ public class SwissCmdpModeParameters extends SwissModeParameters {
     }
 
     public static class SwissWalkParameters {
+        public double betaAgeLinear_u = 0.0;
+        public double betaAgeCurvature_u = 0.0;
+        public double betaIncomeLinear_u = 0.0;
+        public double betaIncomeCurvature_u = 0.0;
+        public double shortDistanceExponent = 2.0;
+
         public double alpha_u = 0.0;
         public double betaTravelTime_u_min = 0.0;
         public double travelTimeExponent = 1.0;
@@ -178,6 +223,17 @@ public class SwissCmdpModeParameters extends SwissModeParameters {
     }
 
     public static class SwissCarPassengerParameters {
+        public double betaLongDistance_u_km = 0.0;
+        public double longDistanceThreshold_km = 25.0;
+        public double betaOriginWork_u = 0.0;
+        public double betaPreviousPassenger_u = 0.0;
+        public double betaAnyPreviousPassenger_u = 0.0;
+        public double betaAgeLinear_u = 0.0;
+        public double betaAgeCurvature_u = 0.0;
+        public double betaIncomeLinear_u = 0.0;
+        public double betaIncomeCurvature_u = 0.0;
+        public double shortDistanceExponent = 2.0;
+
         public double alpha_u = 0.0;
         public double betaTravelTime_u_min = 0.0;
         public double travelTimeExponent = 1.0;

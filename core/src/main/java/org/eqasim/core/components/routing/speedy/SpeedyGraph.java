@@ -90,6 +90,12 @@ public class SpeedyGraph {
 
     int getFromNodeIndex(int linkIndex) { return linkData[linkIndex * LINK_SIZE + 2]; }
 
+    int getToNodeIndex(int linkIndex) { return linkData[linkIndex * LINK_SIZE + 3]; }
+
+    int getFirstOutLinkIndex(int nodeIndex) { return nodeData[nodeIndex * NODE_SIZE]; }
+
+    int getNextOutLinkIndex(int linkIndex) { return linkData[linkIndex * LINK_SIZE]; }
+
     int getStartNodeIndex(Link link) {
         int position = Arrays.binarySearch(restrictedLinkIds, link.getId().index());
         return position < 0 ? getNodeIndex(link.getToNode()) : restrictedStartNodes[position];

@@ -7,6 +7,7 @@ package org.eqasim.core.components.routing.speedy;
 
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -15,6 +16,7 @@ import org.matsim.core.router.util.LeastCostPathCalculator;
 import org.matsim.core.router.util.LeastCostPathCalculatorFactory;
 import org.matsim.core.router.util.TravelDisutility;
 import org.matsim.core.router.util.TravelTime;
+import org.eqasim.core.components.routing.MinimumCostKeyProvider;
 
 /**
  * SpeedyALT with compact storage and conservative bounds for turn-restricted destinations.
@@ -39,26 +41,40 @@ public final class MemoryEfficientSpeedyALTFactory implements LeastCostPathCalcu
     private static final class PreparedGraph {
         final SpeedyGraph graph;
         final List<SpeedyALTData> landmarks = new ArrayList<>();
+        final Map<Object, SpeedyALTData> minimumCostKeys = new HashMap<>();
         PreparedGraph(Network network) { graph = SpeedyGraphBuilder.build(network, null); }
     }
 
     // Atomic publication also prevents concurrent duplicate graph/preprocessing
     // allocations. Searches themselves run independently without this lock.
     @Override
-    public synchronized LeastCostPathCalculator createPathCalculator(Network network,
+    public LeastCostPathCalculator createPathCalculator(Network network,
             TravelDisutility travelCosts, TravelTime travelTimes) {
-        PreparedGraph prepared = graphs.computeIfAbsent(network, PreparedGraph::new);
-        SpeedyALTData matching = null;
-        for (var data : prepared.landmarks) {
-            if (data.hasSameMinimumCosts(travelCosts)) { matching = data; break; }
-        }
-        if (matching == null) {
-            // Preserve the original landmark count even when dense indexing removes
-            // unused slots on very small networks (the original may repeat landmarks).
-            matching = new SpeedyALTData(prepared.graph, Math.min(landmarksCount, prepared.graph.legacyNodeSlots), travelCosts);
-            prepared.landmarks.add(matching);
-        }
+        SpeedyALTData matching = prepare(network, travelCosts);
+        // Only shared preprocessing needs publication under the lock. Every worker
+        // owns its mutable queue/workspace; allocating it does not block other workers.
         return new SpeedyALT(matching, travelTimes, travelCosts);
+    }
+
+    private synchronized SpeedyALTData prepare(Network network, TravelDisutility travelCosts) {
+        PreparedGraph prepared = graphs.computeIfAbsent(network, PreparedGraph::new);
+        Object key = MinimumCostKeyProvider.keyOf(travelCosts);
+        SpeedyALTData matching = key == null ? null : prepared.minimumCostKeys.get(key);
+        if (matching == null) {
+            // Unknown/custom formulas retain the exact full comparison. A new known
+            // formula is checked once, then only its small immutable key is retained.
+            for (var data : prepared.landmarks) {
+                if (data.hasSameMinimumCosts(travelCosts)) { matching = data; break; }
+            }
+            if (matching == null) {
+                // Preserve the original count (small networks may repeat landmarks).
+                matching = new SpeedyALTData(prepared.graph,
+                        Math.min(landmarksCount, prepared.graph.legacyNodeSlots), travelCosts);
+                prepared.landmarks.add(matching);
+            }
+            if (key != null) prepared.minimumCostKeys.put(key, matching);
+        }
+        return matching;
     }
 
     /** Diagnostics without exposing mutable graphs or preprocessing tables. */

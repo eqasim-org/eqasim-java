@@ -276,6 +276,68 @@ metadata without altering candidate utilities or selection. Detailed utility
 exports retain full numeric precision and escape person IDs. See
 [CMDP optimizer calibration](cmdp_optimizer_calibration.md).
 
+### Production CMDP utility formulation (November 2026)
+
+The Swiss CMDP estimators accept the parameter names exported by the shared JAX/
+Biogeme formulation in `eqasim-switzerland/dmc/models/utility.py`. This formulation
+is always applied; there is no legacy-model switch. `utilityModelVersion` is accepted
+only as informational metadata for loading Python-exported YAML files and never
+changes utility evaluation or parameter validation. Files without the marker use
+the same production formulation. Use coefficients estimated for this formulation.
+
+The production model uses centered quadratic age and income effects, a continuous short-trip
+curve with a five-kilometer cutoff, origin/destination activity PT quality, and a
+distance-dependent nonlinear transfer-count effect. Passenger distance effects
+use routed kilometers, with a separate penalty beyond `cp.longDistanceThreshold_km`.
+General origin-home controls match the person's home coordinates; the passenger
+origin-home and origin-work controls use activity purpose. Canton adjustments and
+agent-specific car constants remain available as simulation calibration additions.
+
+`cp.betaPreviousPassenger_u` applies when the **immediately preceding trip** in the
+candidate day uses `car_passenger`. The first trip has history zero; this immediate
+history is not reset at tour boundaries. `cp.betaAnyPreviousPassenger_u` applies
+when **any earlier trip in the current tour** used `car_passenger`; the current
+trip is excluded and this cumulative history resets at each configured tour boundary.
+The Python estimator uses a day-wide cumulative feature; limiting that feature to
+the tour in MATSim is an intentional simulation adaptation. Both terms follow the
+choices being evaluated, rather than reading modes from the selected plan or
+storing mutable history on persons.
+
+Both tour-based models record the tour finder's boundary on their ephemeral
+`DiscreteModeChoiceTrip` objects. The local `CumulativeTourEstimator` also passes
+previously selected tour candidates to its trip estimator, aligning ordinary/fallback
+tour evaluation with the efficient search tree. It returns only the current tour's
+candidates. Review this additional MATSim override when upgrading dependencies.
+`EqasimUtilityEstimator` forwards previous candidates to utility estimators, and
+the local `CachedTripEstimator` separates all four immediate/cumulative history states while
+retaining the ordinary cache for context zero. Contexts are evicted together when
+the worker moves to another person. Other regional estimators retain their existing
+three-argument API and history-independent behavior.
+
+Passenger predictors refresh routed distance/time when candidate route elements
+change. Calibration exports include routed passenger distance, previous-passenger
+history (both immediate and cumulative), origin-work/origin-home controls and origin PT quality. Regression fixtures
+evaluate the shared Python source for 32 cases across all five modes and check the
+YAML parameter round trip. Review these changes when updating MATSim's estimator
+interfaces or the shared Python formulation.
+
+### Preserve routing restrictions during connectivity validation (November 2026)
+
+The core module shadows MATSim 2026's `org.matsim.core.router.NetworkRoutingProvider`.
+Upstream validates connectivity by running `NetworkUtils.cleanNetwork` directly on
+the cached single-mode network. Its turn cleaner can remove multi-link restrictions
+without changing the physical link/node counts, so the subsequent router may use
+turn sequences still prohibited in the scenario. This was reproduced for car,
+car-passenger and truck on the Geneva network.
+
+Our provider runs that same strict consistency check on a private mode-filtered
+copy. The cached routing network retains its original restrictions. Validation is
+synchronized and performed once per provider; routing algorithms, costs, travel
+times and access/egress handling are unchanged. The check uses the physical network
+mode when a separate routing-cost alias is configured. The patch applies to every
+network mode and requires no additional simulation module or command-line option.
+Review the override against upstream when updating MATSim.
+
 Build the common artifact with JDK 25:
 
 ```text

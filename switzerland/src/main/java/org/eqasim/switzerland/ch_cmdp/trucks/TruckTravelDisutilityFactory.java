@@ -18,24 +18,39 @@ public final class TruckTravelDisutilityFactory implements TravelDisutilityFacto
     private final Tolls tolls;
     private final MarginalCostOfTolls marginalCostOfTolls;
     private final borderCrossingLinks borderCrossings;
+    private final TruckLinkData linkData;
 
-    @Inject public TruckTravelDisutilityFactory(EqasimConfigGroup settings, Config config,
+    public TruckTravelDisutilityFactory(EqasimConfigGroup settings, Config config,
             Tolls tolls, MarginalCostOfTolls marginalCostOfTolls, borderCrossingLinks borderCrossings) {
         this(settings.getRoutingDistanceUtility(), settings.getSigmaRoutingRandomness(),
                 config.global().getRandomSeed(), tolls, marginalCostOfTolls, borderCrossings);
     }
 
+    @Inject public TruckTravelDisutilityFactory(EqasimConfigGroup settings, Config config,
+            Tolls tolls, MarginalCostOfTolls marginalCostOfTolls, borderCrossingLinks borderCrossings,
+            TruckLinkData linkData) {
+        this(settings.getRoutingDistanceUtility(), settings.getSigmaRoutingRandomness(),
+                config.global().getRandomSeed(), tolls, marginalCostOfTolls, borderCrossings, linkData);
+    }
+
     public TruckTravelDisutilityFactory(double distanceWeight, double sigma, long seed,
             Tolls tolls, MarginalCostOfTolls marginalCostOfTolls, borderCrossingLinks borderCrossings) {
+        this(distanceWeight, sigma, seed, tolls, marginalCostOfTolls, borderCrossings, null);
+    }
+
+    public TruckTravelDisutilityFactory(double distanceWeight, double sigma, long seed,
+            Tolls tolls, MarginalCostOfTolls marginalCostOfTolls, borderCrossingLinks borderCrossings,
+            TruckLinkData linkData) {
         this.distanceWeight = distanceWeight;
         this.sigma = sigma;
         this.seed = seed;
         this.tolls = tolls;
         this.marginalCostOfTolls = marginalCostOfTolls;
         this.borderCrossings = borderCrossings;
+        this.linkData = linkData;
     }
 
     @Override public TravelDisutility createTravelDisutility(TravelTime travelTime) {
-        return new TruckTravelDisutility(travelTime, distanceWeight, sigma, seed, tolls, marginalCostOfTolls, borderCrossings);
+        return new TruckTravelDisutility(travelTime, distanceWeight, sigma, seed, tolls, marginalCostOfTolls, borderCrossings, linkData);
     }
 }

@@ -61,6 +61,7 @@ public class PopulationCutterModule extends AbstractModule {
 		bind(TeleportationTripProcessor.class);
 
 		bind(PlanCutter.class);
+		if (MissingBikeRoutes.isEnabled(getConfig())) bind(MissingBikeRoutes.Worker.class);
 		bind(RoutedTripProcessor.class);
 
 		bind(ScenarioExtent.class).toInstance(extent);

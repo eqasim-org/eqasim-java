@@ -109,35 +109,41 @@ public class SwissPtDetailedUtilityEstimator extends PtUtilityEstimator {
     }
 
     protected double estimateWaitingTimeUtility(PtVariables variables) {
-        double waitingTime = waitingTime(variables);
-        waitingTime = waitingTime / parameters.timeScale_min;
-        return parameters.pt.betaWaitingTime_u_min * Math.pow(waitingTime, parameters.pt.waitingTimeExponent);
+        return parameters.pt.betaWaitingTime_u_min * Math.max(variables.waitingTime_min, 0.0) / parameters.timeScale_min;
     }
 
     protected double estimateLineSwitchUtility(PtVariables variables) {
-        double lineSwitches = lineSwitches(variables);
-        return parameters.pt.betaLineSwitch_u * Math.pow(lineSwitches, parameters.pt.lineSwitchExponent);
+        double count = Math.max(variables.numberOfLineSwitches, 0.0);
+        double power = parameters.pt.transferCountPower;
+        double transformed = Math.expm1(power * Math.log1p(count)) / Math.expm1(power * Math.log(2.0));
+        double distance = Math.max(variables.euclideanDistance_km, 0.0) / parameters.pt.transferPeak_km;
+        double distanceEffect = Utils.positivePower(distance * Math.exp(1.0 - distance), parameters.pt.transferShape);
+        return parameters.pt.betaLineSwitch_u * transformed * (1.0 + parameters.pt.transferAmplitude * distanceEffect);
     }
 
     protected double estimateMonetaryCostUtility(PtVariables variables, SwissPersonVariables personVariables) {
-        double distance = Math.max(swissCostParameters.ptRegionalRadius_km-variables.euclideanDistance_km, 0.0) / parameters.distanceScale_km ;
-        double costCorrection = parameters.pt.betaDistance_u_km * Math.pow(distance, parameters.pt.distanceExponent);
-        double cost = variables.cost_MU + costCorrection;
+        double cost = variables.cost_MU;
         double interaction = Utils.interaction(variables.euclideanDistance_km, personVariables.income, parameters);
 
         return parameters.betaCost_u_MU * interaction * cost;
     }
 
     protected double estimateAgeUtility(SwissPersonVariables personVariables) {
-        return parameters.pt.betaAge_u * Math.max(0.0, personVariables.age_a - 17) / parameters.ageScale_year;
+        return Utils.ageCurve(personVariables.age_a, parameters.pt.betaAgeLinear_u,
+                parameters.pt.betaAgeCurvature_u);
+    }
+
+    protected double estimateIncomeUtility(SwissPersonVariables personVariables) {
+        return Utils.incomeCurve(personVariables.income, parameters.incomeCurveReference_CHF,
+                parameters.pt.betaIncomeLinear_u, parameters.pt.betaIncomeCurvature_u);
     }
 
     protected double estimateSexUtility(SwissPersonVariables personVariables) {
         return personVariables.sex==1 ? parameters.pt.betaSex_u :0.0;
     }
 
-    protected double estimateHomeOriginUtility(DiscreteModeChoiceTrip trip) {
-        return Utils.originIsHome(trip) ? parameters.pt.betaOriginHome_u : 0.0;
+    protected double estimateHomeOriginUtility(DiscreteModeChoiceTrip trip, SwissPersonVariables personVariables) {
+        return Utils.originAtHome(trip, personVariables) ? parameters.pt.betaOriginHome_u : 0.0;
     }
 
     protected double estimateWorkDestinationUtility(DiscreteModeChoiceTrip trip) {
@@ -172,37 +178,15 @@ public class SwissPtDetailedUtilityEstimator extends PtUtilityEstimator {
         return Utils.destinationIsUrban(trip) ? parameters.pt.betaUrbanDestination_u : 0.0;
     }
 
-    protected double estimateRetiredUtility(SwissPersonVariables personVariables) {
-        return Utils.isRetired(personVariables) ? parameters.pt.betaRetired_u : 0.0;
-    }
-
-    protected double estimateJuniorUtility(SwissPersonVariables personVariables) {
-        return Utils.isJunior(personVariables) ? parameters.pt.betaJunior_u : 0.0;
-    }
-
-    protected double estimateLowIncomeUtility(SwissPersonVariables personVariables) {
-        return Utils.isLowIncome(personVariables, parameters) ? parameters.pt.betaLowIncome_u : 0.0;
-    }
-
-    protected double estimateHighIncomeUtility(SwissPersonVariables personVariables) {
-        return Utils.isHighIncome(personVariables, parameters) ? parameters.pt.betaHighIncome_u : 0.0;
-    }
-
     protected double estimateShortDistanceUtility(DiscreteModeChoiceTrip trip) {
-        return Utils.isShortDistanceTrip(trip, parameters)? parameters.pt.betaShortDistance_u :0.0;
+        return parameters.pt.betaShortDistance_u * Utils.shortDistanceCurve(trip,
+                parameters.pt.shortDistanceExponent);
     }
 
     protected double estimateServiceQualityUtility(SwissPersonVariables personVariables, DiscreteModeChoiceTrip trip) {
-        return estimateHomePtQualityUtility(personVariables) + estimateDestinationPtQualityUtility(trip);
-    }
-
-    protected double estimateLongDistanceUtility(DiscreteModeChoiceTrip trip) {
-        return Utils.isLongDistanceTrip(trip, parameters)? parameters.pt.betaLongDistance_u :0.0;
-    }
-
-    protected double estimateHomePtQualityUtility(SwissPersonVariables personVariables) {
-        return parameters.pt.betaHomePtQuality_u
-                * Utils.getPtQualityPower(personVariables.ovgk, parameters.pt.homePtQualityExponent);
+        return parameters.pt.betaOriginPtQuality_u
+                * Utils.positivePower(Utils.getOriginPtQuality(trip), parameters.pt.originPtQualityExponent)
+                + estimateDestinationPtQualityUtility(trip);
     }
 
     protected double estimateDestinationPtQualityUtility(DiscreteModeChoiceTrip trip) {
@@ -237,11 +221,8 @@ public class SwissPtDetailedUtilityEstimator extends PtUtilityEstimator {
         utility += estimateMonetaryCostUtility(variables, personVariables);
         // person attributes
         utility += estimateAgeUtility(personVariables);
+        utility += estimateIncomeUtility(personVariables);
         utility += estimateSexUtility(personVariables);
-        utility += estimateRetiredUtility(personVariables);
-        utility += estimateJuniorUtility(personVariables);
-        utility += estimateLowIncomeUtility(personVariables);
-        utility += estimateHighIncomeUtility(personVariables);
         // purposes
         utility += estimateHomeDestinationUtility(trip);
         utility += estimateWorkDestinationUtility(trip);
@@ -250,14 +231,13 @@ public class SwissPtDetailedUtilityEstimator extends PtUtilityEstimator {
         utility += estimateLeisureDestinationUtility(trip);
         utility += estimateOtherDestinationUtility(trip);
         // origin
-        utility += estimateHomeOriginUtility(trip);
+        utility += estimateHomeOriginUtility(trip, personVariables);
         // destination
         utility += estimateDensitiesUtility(trip);
         // region
         utility += estimateRegionalUtility(personVariables);
         // distance
         utility += estimateShortDistanceUtility(trip);
-        utility += estimateLongDistanceUtility(trip);
         // location
         utility += estimateUrbanDestinationUtility(trip);
         utility += estimateUrbancoreDestinationUtility(trip);
@@ -279,6 +259,7 @@ public class SwissPtDetailedUtilityEstimator extends PtUtilityEstimator {
         CmdpCalibrationVariables.addCommon(attributes, person, trip, personVariables, parameters,
                 ptVariables.euclideanDistance_km);
         attributes.put("homePtQuality", String.valueOf(Utils.getPtQuality(personVariables.ovgk)));
+        attributes.put("originPtQuality", String.valueOf(Utils.getOriginPtQuality(trip)));
         attributes.put("destinationPtQuality", String.valueOf(Utils.getDestinationPtQuality(trip)));
         attributes.put("ptRegionalRadius_km", String.valueOf(swissCostParameters.ptRegionalRadius_km));
         attributes.put("inVehicleTime_min", String.valueOf(inVehicleTime(ptVariables)));
