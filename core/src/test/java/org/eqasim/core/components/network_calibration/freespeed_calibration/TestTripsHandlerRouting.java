@@ -106,7 +106,7 @@ public class TestTripsHandlerRouting {
             assertEquals(1, resolved.get()); assertEquals(2, created.get()); assertEquals(101, calls.get());
             assertEquals(1, stats.size());
             var group = stats.values().iterator().next();
-            assertEquals(202, group.tripCount);
+            assertEquals("Each observed trip counts once per region/road group", 101, group.tripCount);
             assertEquals(40400, group.simulatedTime, 1e-7);
             assertEquals(40400, group.observedTime, 1e-7);
         } finally { Files.deleteIfExists(file); }

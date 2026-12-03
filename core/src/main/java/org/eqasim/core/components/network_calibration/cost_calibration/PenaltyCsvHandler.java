@@ -13,7 +13,7 @@ import static org.matsim.core.utils.io.IOUtils.getBufferedWriter;
 
 /**
  * Handles reading and writing of penalty data to/from CSV files.
- * Preferred CSV format: linkCategory;isUrban;specialRegion;penalty(%)
+ * Preferred CSV format: road;region;penalty
  */
 public class PenaltyCsvHandler {
     private static final Logger logger = LogManager.getLogger(PenaltyCsvHandler.class);
@@ -57,12 +57,11 @@ public class PenaltyCsvHandler {
      */
     public static void writePenaltiesToFile(String filename, Map<PenaltyGroupKey, Double> penalties) {
         try (BufferedWriter writer = getBufferedWriter(filename)) {
-            writer.write("linkCategory;isUrban;specialRegion;penalty(%)\n");
+            writer.write("road;region;penalty\n");
             for (Map.Entry<PenaltyGroupKey, Double> entry : penalties.entrySet()) {
-                writer.write(entry.getKey().getLinkCategory() + ";"
-                        + entry.getKey().isUrban() + ";"
-                        + entry.getKey().getSpecialRegion() + ";"
-                        + String.format("%.4f", entry.getValue()) + "\n");
+                writer.write(entry.getKey().getRoadName() + ";"
+                        + entry.getKey().getRegionName() + ";"
+                        + Double.toString(entry.getValue()) + "\n");
             }
             logger.info("Wrote link penalty groups to file: " + filename);
         } catch (Exception e) {

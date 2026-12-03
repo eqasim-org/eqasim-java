@@ -199,6 +199,29 @@ public class SwissPtDetailedUtilityEstimator extends PtUtilityEstimator {
         return parameters.pt.betaDensities_u * aggregatedDensities;
     }
 
+    protected double estimateBigCitiesUtility(DiscreteModeChoiceTrip trip) {
+        String city = Utils.getMainCity(trip);
+        if (city == null) {
+            return 0.0;
+        }
+
+        if (Utils.ZURICH.equals(city)) {
+            return parameters.pt.betaDestinationZurich_u;
+        } else if (Utils.GENEVA.equals(city)) {
+            return parameters.pt.betaDestinationGeneva_u;
+        } else if (Utils.BASEL.equals(city)) {
+            return parameters.pt.betaDestinationBasel_u;
+        } else if (Utils.LUZERN.equals(city)) {
+            return parameters.pt.betaDestinationLuzern_u;
+        } else if (Utils.LAUSANNE.equals(city)) {
+            return parameters.pt.betaDestinationLausanne_u;
+        } else if (Utils.BERN.equals(city)) {
+            return parameters.pt.betaDestinationBern_u;
+        }
+
+        return 0.0;
+    }
+
     protected double estimateCantonUtility(Person person) {
         Object cantonObj = person.getAttributes().getAttribute("cantonName");
         if (cantonObj instanceof String canton) {
@@ -241,6 +264,7 @@ public class SwissPtDetailedUtilityEstimator extends PtUtilityEstimator {
         // location
         utility += estimateUrbanDestinationUtility(trip);
         utility += estimateUrbancoreDestinationUtility(trip);
+        utility += estimateBigCitiesUtility(trip);
         // canton
         utility += estimateCantonUtility(person);
         // service quality

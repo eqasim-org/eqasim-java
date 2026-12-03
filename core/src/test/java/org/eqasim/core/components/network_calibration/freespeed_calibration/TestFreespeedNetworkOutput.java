@@ -54,13 +54,13 @@ public class TestFreespeedNetworkOutput {
     }
 
     @Test
-    public void csvOverridesArePersistedAndReusableWithoutTheCsv() throws Exception {
-        Path csv = temp.newFile("factors.csv").toPath();
-        Files.writeString(csv, "category;municipalityType;specialRegion;factor\n2;urban;0;1.1\n");
-        Result result = run(network(), false, csv);
-        assertNetwork(result.network(), 1.1);
-        Files.delete(csv);
-        assertNetwork(run(result.network(), false, null).network(), 1.1);
+    public void storedLinkFactorsRemainReusableWithoutAnAuxiliaryFile() throws Exception {
+        Network input=network();
+        input.getLinks().values().stream().filter(link->link.getAllowedModes().contains("car"))
+                .forEach(link -> link.getAttributes().putAttribute("speedFactor",1.1));
+        Result result=run(input,false,null);
+        assertNetwork(result.network(),1.1);
+        assertNetwork(run(result.network(),false,null).network(),1.1);
     }
 
     @Test
@@ -95,8 +95,6 @@ public class TestFreespeedNetworkOutput {
         freespeed.setUpdateInterval(1);
         freespeed.setMinTripsPerGroup(1);
         freespeed.setObservedTripsFile("unused.csv");
-        if (!calibrating && csv == null) freespeed.setSpecialRegionPath("missing-region.geojson");
-        if (csv != null) freespeed.setFactorsFile(csv.toString());
         var config = ConfigUtils.createConfig(calibration);
         Path output = temp.getRoot().toPath().resolve("run-" + System.nanoTime());
         config.controller().setOutputDirectory(output.toString());

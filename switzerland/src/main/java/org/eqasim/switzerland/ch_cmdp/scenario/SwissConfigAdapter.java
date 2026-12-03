@@ -22,8 +22,8 @@ public class SwissConfigAdapter {
     protected static String carCostModel = "simple";
     protected static boolean routeBikeInNetwork = false;
 
-    protected static String countSpecialRegionPath = "";
-    protected static String speedsSpecialRegionPath = "";
+    protected static String penaltyRegionsFile = "";
+    protected static String speedRegionsFile = "";
     protected static String speedsFile = "";
     protected static String countsFile = "";
 
@@ -39,7 +39,7 @@ public class SwissConfigAdapter {
         CommandLine cmd = new CommandLine.Builder(args) //
                 .requireOptions("input-path", "output-path", "downsamplingRate", "replanningRate", "prefix") //
                 .allowOptions("activity-list", "hasFreight", "carCostModel", "routeBikeInNetwork","routingDistanceUtility",
-                              "countsFile", "countSpecialRegionPath", "speedsFile", "speedsSpecialRegionPath",
+                              "countsFile", "penaltyRegionsFile", "speedsFile", "speedRegionsFile",
                               "walk-model", "walk-v0_m_s", "walk-k", "walk-uphill_penalty", "walk-flat_grade", "walk-detour_factor") //
                 .build();
 
@@ -63,11 +63,11 @@ public class SwissConfigAdapter {
             routeBikeInNetwork = cmd.getOption("routeBikeInNetwork").get().equalsIgnoreCase("true");
         }
 
-        if (cmd.hasOption("countSpecialRegionPath")) {
-            countSpecialRegionPath = cmd.getOption("countSpecialRegionPath").get();
+        if (cmd.hasOption("penaltyRegionsFile")) {
+            penaltyRegionsFile = cmd.getOption("penaltyRegionsFile").get();
         }
-        if (cmd.hasOption("speedsSpecialRegionPath")) {
-            speedsSpecialRegionPath = cmd.getOption("speedsSpecialRegionPath").get();
+        if (cmd.hasOption("speedRegionsFile")) {
+            speedRegionsFile = cmd.getOption("speedRegionsFile").get();
         }
 
         if (cmd.hasOption("speedsFile")) {

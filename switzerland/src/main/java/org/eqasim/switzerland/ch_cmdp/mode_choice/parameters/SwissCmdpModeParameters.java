@@ -187,6 +187,14 @@ public class SwissCmdpModeParameters extends SwissModeParameters {
         public double betaDestinationPtQuality_u = 0.0;
         public double destinationPtQualityExponent = 1.0;
         public double betaDensities_u = 0.0;
+
+        // Destination-city terms exported by the production DMC model.
+        public double betaDestinationZurich_u = 0.0;
+        public double betaDestinationGeneva_u = 0.0;
+        public double betaDestinationBasel_u = 0.0;
+        public double betaDestinationLausanne_u = 0.0;
+        public double betaDestinationLuzern_u = 0.0;
+        public double betaDestinationBern_u = 0.0;
     }
 
     public static class SwissWalkParameters {

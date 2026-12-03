@@ -261,9 +261,9 @@ public class RunAdaptConfig {
 		// Network calibration
 		NetworkCalibrationConfigGroup netCalibConfig = NetworkCalibrationConfigGroup.getOrCreate(config);
 		if (!SwissConfigAdapter.countsFile.isEmpty()){ netCalibConfig.setCountsFile(SwissConfigAdapter.countsFile);}
-		if (!SwissConfigAdapter.countSpecialRegionPath.isEmpty()){ netCalibConfig.getCostCalibrationConfigGroup().setSpecialRegionPath(SwissConfigAdapter.countSpecialRegionPath);}
+		if (!SwissConfigAdapter.penaltyRegionsFile.isEmpty()){ netCalibConfig.getCostCalibrationConfigGroup().setRegionsFile(SwissConfigAdapter.penaltyRegionsFile);}
 		if (!SwissConfigAdapter.speedsFile.isEmpty()){ netCalibConfig.getFreeSpeedCalibrationConfigGroup().setObservedTripsFile(SwissConfigAdapter.speedsFile);}
-		if (!SwissConfigAdapter.speedsSpecialRegionPath.isEmpty()){ netCalibConfig.getFreeSpeedCalibrationConfigGroup().setSpecialRegionPath(SwissConfigAdapter.speedsSpecialRegionPath);}
+		if (!SwissConfigAdapter.speedRegionsFile.isEmpty()){ netCalibConfig.getFreeSpeedCalibrationConfigGroup().setRegionsFile(SwissConfigAdapter.speedRegionsFile);}
 
 		// walking module
 		WalkConfigGroup walking = ConfigUtils.addOrGetModule(config, WalkConfigGroup.class);
