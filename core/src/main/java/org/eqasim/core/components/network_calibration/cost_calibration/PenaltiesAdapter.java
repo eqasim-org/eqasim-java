@@ -37,7 +37,6 @@ public class PenaltiesAdapter implements IterationStartsListener, IterationEndsL
     private final Network network;
     private final double sampleSize;
     private final PenaltyManager penaltyManager;
-    private final int updateInterval;
     private final OutputDirectoryHierarchy outputHierarchy;
     private final double rampFactor;
     private final double trunkFactor;
@@ -46,8 +45,6 @@ public class PenaltiesAdapter implements IterationStartsListener, IterationEndsL
     private final boolean isActivated;
     private final boolean isCalibrating;
     private final boolean useLinkAttributes;
-    private final int warmupIterations;
-    private final int endIteration;
     private final boolean hasPenaltiesFile;
     private final double initialLearningRate;
     private final double minimumLearningRate;
@@ -77,7 +74,6 @@ public class PenaltiesAdapter implements IterationStartsListener, IterationEndsL
         this.network = network;
         this.regionalConfig = costConfig;
         this.sampleSize = eqasimConfig.getSampleSize();
-        this.updateInterval = costConfig.getUpdateInterval();
         this.outputHierarchy = outputHierarchy;
         this.rampFactor = costConfig.getRampFactor();
         this.trunkFactor = costConfig.getTrunkFactor();
@@ -86,8 +82,6 @@ public class PenaltiesAdapter implements IterationStartsListener, IterationEndsL
         this.penaltyManager = penaltyManager;
         this.isActivated = config.isLinkPenaltyActivated() && config.isActivated();
         this.isCalibrating = this.isActivated && config.isLinkPenaltyCalibrationActivated();
-        this.warmupIterations = costConfig.getWarmupIterations();
-        this.endIteration = costConfig.getEndIteration();
         this.hasPenaltiesFile = !costConfig.getRegionsFile().isBlank();
         this.useLinkAttributes = !isCalibrating && !hasPenaltiesFile && !costConfig.getResetPenaltiesToZeros();
         this.initialLearningRate = costConfig.getInitialLearningRate();
@@ -232,14 +226,10 @@ public class PenaltiesAdapter implements IterationStartsListener, IterationEndsL
         if (isActivated && isCalibrating) {
             flowProcessor.updateAndSaveCounts(iterationEndsEvent);
 
-            if (penaltyManager.isCalibrating()) {
-                int iteration = iterationEndsEvent.getIteration();
-                if (updateInterval > 0 && iteration >=warmupIterations && iteration <= endIteration) {
-                    if ((iteration-warmupIterations) % updateInterval == 0 || iteration == endIteration) {
-                        updatePenalties(iteration);
-                        savePenalties(iteration);
-                    }
-                }
+            int iteration = iterationEndsEvent.getIteration();
+            if (penaltyManager.isCalibrating() && regionalConfig.shouldUpdateAtIteration(iteration)) {
+                updatePenalties(iteration);
+                savePenalties(iteration);
             }
         }
         if (isActivated && !useLinkAttributes && iterationEndsEvent.isLastIteration()) {

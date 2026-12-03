@@ -11,6 +11,7 @@ public class CostCalibrationConfigGroup extends ReflectiveConfigGroup {
     public static final String GROUP_NAME = "costCalibration";
 
     private static final String UPDATE_INTERVAL = "updateInterval";
+    private static final String UPDATE_INTERVAL_INCREASE_PERIOD = "updateIntervalIncreasePeriod";
     private static final String WARMUP_ITERATIONS = "warmupIterations";
     private static final String END_ITERATION = "endIteration";
     private static final String RAMP_FACTOR = "rampFactor";
@@ -31,8 +32,9 @@ public class CostCalibrationConfigGroup extends ReflectiveConfigGroup {
     private static final String RESET_PENALTIES_TO_ZEROS = "resetPenaltiesToZeros";
 
     private int updateInterval = 3;
+    private int updateIntervalIncreasePeriod = 30;
     private int warmupIterations = 10;
-    private int endIteration = 100;
+    private int endIteration = 120;
     private double rampFactor = 1.1;
     private double trunkFactor = 1.25;
     private double initialLearningRate = 0.2;
@@ -70,9 +72,10 @@ public class CostCalibrationConfigGroup extends ReflectiveConfigGroup {
     @Override
     public Map<String, String> getComments() {
         Map<String, String> comments = super.getComments();
-        comments.put(UPDATE_INTERVAL, "Iterations between penalty updates (default: 5)");
+        comments.put(UPDATE_INTERVAL, "Initial interval between penalty updates (default: 3)");
+        comments.put(UPDATE_INTERVAL_INCREASE_PERIOD, "Iterations per schedule block, starting at warmupIterations. Each block increases the update interval by one and starts with an update; zero keeps a constant interval (default: 30)");
         comments.put(WARMUP_ITERATIONS, "Iterations before the first penalty update (default: 10)");
-        comments.put(END_ITERATION, "Iterations before the first penalty update (default: 100)");
+        comments.put(END_ITERATION, "Last penalty-update iteration, always updated even when outside the regular schedule (default: 120)");
 
         comments.put(RAMP_FACTOR, "Multiplier applied to penalties on ramp links (default: 1.0)");
         comments.put(TRUNK_FACTOR, "Multiplier applied to penalties on trunk links (default: 1.0)");
@@ -96,10 +99,26 @@ public class CostCalibrationConfigGroup extends ReflectiveConfigGroup {
 
     @StringGetter(UPDATE_INTERVAL) public int getUpdateInterval() { return updateInterval; }
     @StringSetter(UPDATE_INTERVAL) public void setUpdateInterval(int value) { updateInterval = value; }
+    @StringGetter(UPDATE_INTERVAL_INCREASE_PERIOD) public int getUpdateIntervalIncreasePeriod() { return updateIntervalIncreasePeriod; }
+    @StringSetter(UPDATE_INTERVAL_INCREASE_PERIOD) public void setUpdateIntervalIncreasePeriod(int value) { updateIntervalIncreasePeriod = value; }
     @StringGetter(WARMUP_ITERATIONS) public int getWarmupIterations() { return warmupIterations; }
     @StringSetter(WARMUP_ITERATIONS) public void setWarmupIterations(int value) { warmupIterations = value; }
     @StringGetter(END_ITERATION) public int getEndIteration() { return endIteration; }
     @StringSetter(END_ITERATION) public void setEndIteration(int value) { endIteration = value; }
+
+    /** Each schedule block starts at warmup + n * period and uses interval + n. */
+    public boolean shouldUpdateAtIteration(int iteration) {
+        if (updateInterval <= 0 || iteration < warmupIterations || iteration > endIteration) {
+            return false;
+        }
+        if (iteration == endIteration) {
+            return true;
+        }
+        long elapsed = (long) iteration - warmupIterations;
+        long block = updateIntervalIncreasePeriod > 0 ? elapsed / updateIntervalIncreasePeriod : 0;
+        long offset = updateIntervalIncreasePeriod > 0 ? elapsed % updateIntervalIncreasePeriod : elapsed;
+        return offset % ((long) updateInterval + block) == 0;
+    }
     @StringGetter(RAMP_FACTOR) public double getRampFactor() { return rampFactor; }
     @StringSetter(RAMP_FACTOR) public void setRampFactor(double value) { rampFactor = value; }
     @StringGetter(TRUNK_FACTOR) public double getTrunkFactor() { return trunkFactor; }

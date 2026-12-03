@@ -312,6 +312,7 @@ public class NetworkCalibrationModule extends AbstractEqasimExtension {
         CostCalibrationConfigGroup costConfig = config.getCostCalibrationConfigGroup();
         if (costActive) {
             requirePositive("costCalibration.updateInterval", costConfig.getUpdateInterval());
+            requireNonNegative("costCalibration.updateIntervalIncreasePeriod", costConfig.getUpdateIntervalIncreasePeriod());
             requireNonNegative("costCalibration.warmupIterations", costConfig.getWarmupIterations());
             requirePositive("costCalibration.learningRateDecayScale", costConfig.getLearningRateDecayScale());
             requireFraction("costCalibration.signReversalFactor", costConfig.getSignReversalFactor());

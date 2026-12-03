@@ -109,3 +109,26 @@ region files when calibration is disabled.
 
 The Switzerland config adapter accepts `--penaltyRegionsFile` and
 `--speedRegionsFile` instead of the previous special-region path-list options.
+
+## Default update schedule
+
+Penalty calibration starts at `warmupIterations=10` with `updateInterval=3`.
+Every `updateIntervalIncreasePeriod=30` iterations after the start, the interval
+increases by one. Each new block begins with an update:
+
+| Iterations | Update interval | Scheduled updates |
+|---|---|---|
+| 10–39 | 3 | 10, 13, …, 37 |
+| 40–69 | 4 | 40, 44, …, 68 |
+| 70–99 | 5 | 70, 75, …, 95 |
+| 100–120 | 6 | 100, 106, 112, 118, **120** |
+
+`endIteration=120` always receives a final update, even outside the regular
+schedule; penalties remain applied afterward without further updates. All three
+schedule settings and the end iteration can be overridden. Set
+`updateIntervalIncreasePeriod=0` to retain a constant update interval.
+
+Freespeed calibration keeps its five-iteration update interval starting at 30.
+Its default `keepFrozenFromIteration` is now 120: a group that is frozen from
+that iteration onward remains frozen permanently. This threshold does not
+force every group to stop updating, and scheduled trip routing continues.

@@ -46,7 +46,7 @@ public class FreeSpeedCalibrationConfigGroup extends ReflectiveConfigGroup {
     private double minImprovementRatio = 0.015;
     private int noImprovementPatience = 3;
     private int frozenIterations = 4;
-    private int keepFrozenFromIteration = 90;
+    private int keepFrozenFromIteration = 120;
     private double travelTimeTolerance = 0.02;
     private double imbalanceThreshold = 0.02;
     private double trimFraction = 0.20;
@@ -93,7 +93,7 @@ public class FreeSpeedCalibrationConfigGroup extends ReflectiveConfigGroup {
         comments.put(MIN_IMPROVEMENT_RATIO, "Minimum relative error improvement (default: 0.015)");
         comments.put(NO_IMPROVEMENT_PATIENCE, "Updates without improvement before freezing a group (default: 3)");
         comments.put(FROZEN_ITERATIONS, "Length of a temporary freeze cycle (default: 4)");
-        comments.put(KEEP_FROZEN_FROM_ITERATION, "Iteration after which a frozen group stays frozen (default: 90)");
+        comments.put(KEEP_FROZEN_FROM_ITERATION, "Iteration from which a frozen group stays frozen permanently (default: 120)");
         comments.put(TRAVEL_TIME_TOLERANCE, "Relative travel-time tolerance used to classify fast and slow observations (default: 0.02)");
         comments.put(IMBALANCE_THRESHOLD, "Minimum fast/slow imbalance required for an update (default: 0.02)");
         comments.put(TRIM_FRACTION, "Fraction trimmed from each tail of factor/error observations (default: 0.20)");

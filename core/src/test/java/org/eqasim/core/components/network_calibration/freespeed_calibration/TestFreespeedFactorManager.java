@@ -13,6 +13,25 @@ import org.junit.Test;
 
 public class TestFreespeedFactorManager {
     @Test
+    public void defaultPermanentFreezeBeginsAtIteration120() {
+        var config = new FreeSpeedCalibrationConfigGroup();
+        assertEquals(120, config.getKeepFrozenFromIteration());
+        var diagnostics = new FreespeedFactorManager.GroupDiagnostics(
+                FreespeedFactorManager.Decision.FIRST, 1.0, Double.NaN,
+                config.getHistorySize(), config.getFrozenIterations(), config.getKeepFrozenFromIteration());
+        diagnostics.frozen = 1;
+        assertTrue(diagnostics.isFrozen(119));
+        assertFalse(diagnostics.keepFrozen);
+        diagnostics.frozen = config.getFrozenIterations();
+        assertFalse(diagnostics.isFrozen(119));
+        diagnostics.frozen = 1;
+        assertTrue(diagnostics.isFrozen(120));
+        assertTrue(diagnostics.keepFrozen);
+        diagnostics.frozen = config.getFrozenIterations();
+        assertTrue(diagnostics.isFrozen(125));
+    }
+
+    @Test
     public void testSkipWhenTripsAreInsufficient() {
         NetworkCalibrationConfigGroup config = createConfig(2);
         FreespeedFactorManager manager = new FreespeedFactorManager(config, config.getFreeSpeedCalibrationConfigGroup());

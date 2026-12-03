@@ -148,6 +148,7 @@ public class TestNetworkCalibrationConfigGroup {
 
         CostCalibrationConfigGroup cost = calibration.getCostCalibrationConfigGroup();
         cost.setUpdateInterval(3);
+        cost.setUpdateIntervalIncreasePeriod(15);
         cost.setMaximumPenaltyUpdate(0.04);
 
         FreeSpeedCalibrationConfigGroup freespeed = calibration.getFreeSpeedCalibrationConfigGroup();
@@ -182,6 +183,7 @@ public class TestNetworkCalibrationConfigGroup {
                     .forEach(child -> assertFalse(child.getParams().containsKey("activate")));
             assertEquals(List.of("penalty", "agent"), loaded.getModulesToBeCalibratedAsList());
             assertEquals(3, loaded.getCostCalibrationConfigGroup().getUpdateInterval());
+            assertEquals(15, loaded.getCostCalibrationConfigGroup().getUpdateIntervalIncreasePeriod());
             assertEquals(0.04, loaded.getCostCalibrationConfigGroup().getMaximumPenaltyUpdate(), 1.0e-12);
             assertEquals(7, loaded.getFreeSpeedCalibrationConfigGroup().getUpdateInterval());
             assertEquals(0.15, loaded.getFreeSpeedCalibrationConfigGroup().getMaxDistanceError(), 1.0e-12);
