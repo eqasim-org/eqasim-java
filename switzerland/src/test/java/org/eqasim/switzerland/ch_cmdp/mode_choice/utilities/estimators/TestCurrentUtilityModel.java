@@ -206,6 +206,46 @@ public class TestCurrentUtilityModel {
         assertEquals(15.0, two.travelTime_min, 0.0);
     }
 
+    @Test public void ptCityEffectsLoadFromParametersAndEnterFullUtility() throws Exception {
+        var fixture = fixture();
+        var parameters = parameters(fixture);
+        Map<String, Object> cityParameters = Map.of(
+                "pt.betaDestinationZurich_u", 0.11, "pt.betaDestinationGeneva_u", 0.22,
+                "pt.betaDestinationBasel_u", 0.33, "pt.betaDestinationLausanne_u", 0.44,
+                "pt.betaDestinationLuzern_u", 0.55, "pt.betaDestinationBern_u", 0.66);
+        ParameterDefinition.applyMap(parameters, cityParameters);
+        var factory = PopulationUtils.getFactory();
+        var person = factory.createPerson(Id.createPersonId("pt-cities"));
+        var origin = factory.createActivityFromCoord("home", new Coord(0, 0));
+        var destination = factory.createActivityFromCoord("work", new Coord(7000, 0));
+        destination.getAttributes().putAttribute("municipalityType", "urban");
+        for (String density : List.of("employeeDensity", "companiesDensity", "populationDensity"))
+            destination.getAttributes().putAttribute(density, 0.0);
+        var trip = new DiscreteModeChoiceTrip(origin, destination, "pt", List.of(), 0, 1, 0, new AttributesImpl());
+        var persons = mock(SwissPersonPredictor.class);
+        var pv = new SwissPersonVariables(new PersonVariables(40), new Coord(0, 0),
+                false, false, false, false, false, 1, 0, 5000.0, 1, 0, 0.0, "A", true);
+        when(persons.predictVariables(person, trip, List.of())).thenReturn(pv);
+        var predictor = mock(PtPredictor.class);
+        when(predictor.predictVariables(person, trip, List.of()))
+                .thenReturn(new PtVariables(20.0, 5.0, 10.0, 1, 3.0, 7.0));
+        var estimator = new SwissPtDetailedUtilityEstimator(parameters, predictor, persons,
+                mock(VariablesWriter.class), SwissCostParameters.buildDefault());
+        double baseline = estimator.estimateUtility(person, trip, List.of());
+        assertEquals(0.0, estimator.estimateBigCitiesUtility(trip), 0.0);
+        int[] municipalities = {261, 6621, 2701, 5586, 1061, 351};
+        double[] coefficients = {0.11, 0.22, 0.33, 0.44, 0.55, 0.66};
+        for (int i = 0; i < municipalities.length; i++) {
+            for (Object municipality : List.of(municipalities[i], String.valueOf(municipalities[i]))) {
+                destination.getAttributes().putAttribute("municipalityId", municipality);
+                assertEquals(coefficients[i], estimator.estimateBigCitiesUtility(trip), 1e-12);
+                assertEquals(baseline + coefficients[i], estimator.estimateUtility(person, trip, List.of()), 1e-12);
+            }
+        }
+        destination.getAttributes().putAttribute("municipalityId", "9999");
+        assertEquals(baseline, estimator.estimateUtility(person, trip, List.of()), 1e-12);
+    }
+
     private static double n(JsonNode node, String key) { return node.get(key).asDouble(); }
     private static JsonNode fixture() throws Exception {
         try (var input = TestCurrentUtilityModel.class.getResourceAsStream(FIXTURE)) {
