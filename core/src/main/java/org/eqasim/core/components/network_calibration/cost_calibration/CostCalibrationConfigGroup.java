@@ -4,11 +4,8 @@ import org.matsim.core.config.Config;
 import org.matsim.core.config.ConfigGroup;
 import org.matsim.core.config.ReflectiveConfigGroup;
 
-import java.io.File;
 import java.net.URL;
-import java.util.List;
 import java.util.Map;
-import java.util.stream.Stream;
 
 public class CostCalibrationConfigGroup extends ReflectiveConfigGroup {
     public static final String GROUP_NAME = "costCalibration";
@@ -16,10 +13,6 @@ public class CostCalibrationConfigGroup extends ReflectiveConfigGroup {
     private static final String UPDATE_INTERVAL = "updateInterval";
     private static final String WARMUP_ITERATIONS = "warmupIterations";
     private static final String END_ITERATION = "endIteration";
-    private static final String MIN_PENALTY = "minPenalty";
-    private static final String MAX_PENALTY = "maxPenalty";
-    private static final String PENALTIES_FILE = "penaltiesFile";
-    private static final String SPECIAL_REGION_PATH = "specialRegionPath";
     private static final String RAMP_FACTOR = "rampFactor";
     private static final String TRUNK_FACTOR = "trunkFactor";
     private static final String INITIAL_LEARNING_RATE = "initialLearningRate";
@@ -34,17 +27,12 @@ public class CostCalibrationConfigGroup extends ReflectiveConfigGroup {
     private static final String SIGN_REVERSAL_THRESHOLD = "signReversalThreshold";
     private static final String MINIMUM_GAIN_MULTIPLIER = "minimumGainMultiplier";
     private static final String GAIN_RECOVERY_RATE = "gainRecoveryRate";
-    private static final String MIN_OBSERVATIONS_URBAN_RURAL = "minObservationsUrbanRural";
     private static final String MIN_OBSERVATIONS_SPECIAL_REGION = "minObservationsSpecialRegion";
     private static final String RESET_PENALTIES_TO_ZEROS = "resetPenaltiesToZeros";
 
     private int updateInterval = 3;
     private int warmupIterations = 10;
     private int endIteration = 100;
-    private double minPenalty = 0.0;
-    private double maxPenalty = 0.25;
-    private String penaltiesFile = "";
-    private String specialRegionPath = "";
     private double rampFactor = 1.1;
     private double trunkFactor = 1.25;
     private double initialLearningRate = 0.2;
@@ -59,12 +47,24 @@ public class CostCalibrationConfigGroup extends ReflectiveConfigGroup {
     private double signReversalThreshold = 0.003;
     private double minimumGainMultiplier = 0.1;
     private double gainRecoveryRate = 0.25;
-    private int minObservationsUrbanRural = 7;
     private int minObservationsSpecialRegion = 4;
     private boolean resetPenaltiesToZeros = false;
 
     public CostCalibrationConfigGroup() {
         super(GROUP_NAME);
+    }
+
+
+    private String regionsFile = "";
+    private String regionIoPython = "python";
+    private org.eqasim.core.components.network_calibration.RegionTable regions = new org.eqasim.core.components.network_calibration.RegionTable();
+    @StringGetter("regionsFile") public String getRegionsFile() { return regionsFile; }
+    @StringSetter("regionsFile") public void setRegionsFile(String value) { regionsFile = value; }
+    @StringGetter("regionIoPython") public String getRegionIoPython() { return regionIoPython; }
+    @StringSetter("regionIoPython") public void setRegionIoPython(String value) { regionIoPython = value; }
+    public org.eqasim.core.components.network_calibration.RegionTable getRegions() { return regions; }
+    public void loadRegions(org.matsim.api.core.v01.network.Network network, String crs) {
+        regions = org.eqasim.core.components.network_calibration.RegionTable.load(regionsFile, regionIoPython, crs, network, false);
     }
 
     @Override
@@ -73,10 +73,7 @@ public class CostCalibrationConfigGroup extends ReflectiveConfigGroup {
         comments.put(UPDATE_INTERVAL, "Iterations between penalty updates (default: 5)");
         comments.put(WARMUP_ITERATIONS, "Iterations before the first penalty update (default: 10)");
         comments.put(END_ITERATION, "Iterations before the first penalty update (default: 100)");
-        comments.put(MIN_PENALTY, "Minimum link-category penalty factor (default: -0.1)");
-        comments.put(MAX_PENALTY, "Maximum link-category penalty factor (default: 0.3)");
-        comments.put(PENALTIES_FILE, "Optional penalty CSV with columns linkCategory;isUrban;specialRegion;penalty");
-        comments.put(SPECIAL_REGION_PATH, "Semicolon-separated GeoJSON files defining cost-calibration regions");
+
         comments.put(RAMP_FACTOR, "Multiplier applied to penalties on ramp links (default: 1.0)");
         comments.put(TRUNK_FACTOR, "Multiplier applied to penalties on trunk links (default: 1.0)");
         comments.put(INITIAL_LEARNING_RATE, "Initial penalty-controller learning rate (default: 0.25)");
@@ -91,7 +88,7 @@ public class CostCalibrationConfigGroup extends ReflectiveConfigGroup {
         comments.put(SIGN_REVERSAL_THRESHOLD, "Minimum error magnitude counted as a sign reversal (default: 0.03)");
         comments.put(MINIMUM_GAIN_MULTIPLIER, "Lower bound for group-specific controller gain (default: 0.15)");
         comments.put(GAIN_RECOVERY_RATE, "Fraction of lost controller gain recovered per update (default: 0.10)");
-        comments.put(MIN_OBSERVATIONS_URBAN_RURAL, "Minimum observations before keeping urban and rural groups separate (default: 10)");
+
         comments.put(MIN_OBSERVATIONS_SPECIAL_REGION, "Minimum observations before keeping a special-region group separate (default: 4)");
         comments.put(RESET_PENALTIES_TO_ZEROS, "Whether to reset penalties to zeros when simulation starts (default: false)");
         return comments;
@@ -103,17 +100,6 @@ public class CostCalibrationConfigGroup extends ReflectiveConfigGroup {
     @StringSetter(WARMUP_ITERATIONS) public void setWarmupIterations(int value) { warmupIterations = value; }
     @StringGetter(END_ITERATION) public int getEndIteration() { return endIteration; }
     @StringSetter(END_ITERATION) public void setEndIteration(int value) { endIteration = value; }
-    @StringGetter(MIN_PENALTY) public double getMinPenalty() { return minPenalty; }
-    @StringSetter(MIN_PENALTY) public void setMinPenalty(double value) { minPenalty = value; }
-    @StringGetter(MAX_PENALTY) public double getMaxPenalty() { return maxPenalty; }
-    @StringSetter(MAX_PENALTY) public void setMaxPenalty(double value) { maxPenalty = value; }
-    @StringGetter(PENALTIES_FILE) public String getPenaltiesFile() { return penaltiesFile; }
-    @StringSetter(PENALTIES_FILE) public void setPenaltiesFile(String value) { penaltiesFile = value; }
-    public boolean hasPenaltiesFile() { return !penaltiesFile.isBlank() && penaltiesFile.endsWith(".csv"); }
-    @StringGetter(SPECIAL_REGION_PATH) public String getSpecialRegionPath() { return specialRegionPath; }
-    @StringSetter(SPECIAL_REGION_PATH) public void setSpecialRegionPath(String value) { specialRegionPath = value; }
-    public List<String> getSpecialRegionFiles() { return splitPaths(specialRegionPath); }
-    public boolean hasSpecialRegions() { return !getSpecialRegionFiles().isEmpty() && getSpecialRegionFiles().stream().allMatch(path -> path.endsWith("json") && new File(path).exists()); }
     @StringGetter(RAMP_FACTOR) public double getRampFactor() { return rampFactor; }
     @StringSetter(RAMP_FACTOR) public void setRampFactor(double value) { rampFactor = value; }
     @StringGetter(TRUNK_FACTOR) public double getTrunkFactor() { return trunkFactor; }
@@ -142,32 +128,20 @@ public class CostCalibrationConfigGroup extends ReflectiveConfigGroup {
     @StringSetter(MINIMUM_GAIN_MULTIPLIER) public void setMinimumGainMultiplier(double value) { minimumGainMultiplier = value; }
     @StringGetter(GAIN_RECOVERY_RATE) public double getGainRecoveryRate() { return gainRecoveryRate; }
     @StringSetter(GAIN_RECOVERY_RATE) public void setGainRecoveryRate(double value) { gainRecoveryRate = value; }
-    @StringGetter(MIN_OBSERVATIONS_URBAN_RURAL) public int getMinObservationsUrbanRural() { return minObservationsUrbanRural; }
-    @StringSetter(MIN_OBSERVATIONS_URBAN_RURAL) public void setMinObservationsUrbanRural(int value) { minObservationsUrbanRural = value; }
     @StringGetter(MIN_OBSERVATIONS_SPECIAL_REGION) public int getMinObservationsSpecialRegion() { return minObservationsSpecialRegion; }
     @StringSetter(MIN_OBSERVATIONS_SPECIAL_REGION) public void setMinObservationsSpecialRegion(int value) { minObservationsSpecialRegion = value; }
     @StringGetter(RESET_PENALTIES_TO_ZEROS) public boolean getResetPenaltiesToZeros() { return resetPenaltiesToZeros; }
     @StringSetter(RESET_PENALTIES_TO_ZEROS) public void setResetPenaltiesToZeros(boolean value) { resetPenaltiesToZeros = value; }
 
     public void applyContext(Config config) {
-        penaltiesFile = resolvePath(config, penaltiesFile);
-        specialRegionPath = resolvePaths(config, specialRegionPath);
-    }
-
-    private static List<String> splitPaths(String paths) {
-        return Stream.of(paths.split(";"))
-                .map(String::trim)
-                .filter(path -> !path.isEmpty())
-                .toList();
+        regionsFile = resolvePath(config, regionsFile);
     }
 
     private static String resolvePath(Config config, String path) {
         if (path.isBlank()) return path;
         URL url = ConfigGroup.getInputFileURL(config.getContext(), path);
-        return url == null ? path : url.getPath();
+        try { return url == null ? path : java.nio.file.Path.of(url.toURI()).toString(); }
+        catch (java.net.URISyntaxException e) { throw new IllegalArgumentException("Invalid input path: "+path,e); }
     }
 
-    private static String resolvePaths(Config config, String paths) {
-        return splitPaths(paths).stream().map(path -> resolvePath(config, path)).reduce((a, b) -> a + ";" + b).orElse("");
-    }
 }

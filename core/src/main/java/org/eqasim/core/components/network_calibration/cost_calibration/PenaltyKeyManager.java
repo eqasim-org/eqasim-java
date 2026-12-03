@@ -22,13 +22,11 @@ public class PenaltyKeyManager {
     private static final Logger logger = LogManager.getLogger(PenaltyKeyManager.class);
     private final Map<PenaltyGroupKey, PenaltyGroupKey> keyMapping = new HashMap<>();
     private final LinkCategorizer categorizer;
-    private final int minObservationsUrbanRural;
     private final int minObservationsSpecialRegion;
 
     public PenaltyKeyManager(NetworkCalibrationConfigGroup config, CostCalibrationConfigGroup costConfig,
                              Network network, LinkCategorizer categorizer) {
         this.categorizer = categorizer;
-        this.minObservationsUrbanRural = costConfig.getMinObservationsUrbanRural();
         this.minObservationsSpecialRegion = costConfig.getMinObservationsSpecialRegion();
 
         boolean isPenaltyCalibrationEnabled = config.isActivated()
@@ -62,7 +60,7 @@ public class PenaltyKeyManager {
         }
 
         mergeSparseSpecialGroups(observationsByKey);
-        mergeSparseUrbanRuralGroups(observationsByKey);
+
         flattenMappings();
 
         logger.info("Initialized penalty key mapping for {} real groups ({} calibration groups).",
@@ -102,7 +100,7 @@ public class PenaltyKeyManager {
 
     private void mergeSparseSpecialGroups(Map<PenaltyGroupKey, Integer> observationsByKey) {
         for (PenaltyGroupKey key : new HashSet<>(keyMapping.keySet())) {
-            if (key.getSpecialRegion() == 0) {
+            if (key.getRegionName().equals("global")) {
                 continue;
             }
 
@@ -111,39 +109,11 @@ public class PenaltyKeyManager {
                 continue;
             }
 
-            PenaltyGroupKey fallback = new PenaltyGroupKey(key.getLinkCategory(), key.isUrban(), 0);
+            PenaltyGroupKey fallback = new PenaltyGroupKey(key.getLinkCategory(), "global");
             keyMapping.put(key, fallback);
             logger.info("Merging sparse special region group {} ({} observations) into fallback group {}.",
                     key, observations, fallback);
         }
-    }
-
-    private void mergeSparseUrbanRuralGroups(Map<PenaltyGroupKey, Integer> observationsByKey) {
-        for (int linkCategory = 1; linkCategory <= 5; linkCategory++) {
-            PenaltyGroupKey rural = new PenaltyGroupKey(linkCategory, false, 0);
-            PenaltyGroupKey urban = new PenaltyGroupKey(linkCategory, true, 0);
-
-            int ruralCount = getMappedObservationCount(rural, observationsByKey);
-            int urbanCount = getMappedObservationCount(urban, observationsByKey);
-
-            if (ruralCount < minObservationsUrbanRural || urbanCount < minObservationsUrbanRural) {
-                keyMapping.put(urban, rural);
-                logger.info("Merging sparse urban/rural groups for link category {}: urban ({} observations) merged into rural ({} observations).",
-                        linkCategory, urbanCount, ruralCount);
-            }
-        }
-    }
-
-    private int getMappedObservationCount(PenaltyGroupKey calibrationKey, Map<PenaltyGroupKey, Integer> observationsByKey) {
-        int count = observationsByKey.getOrDefault(calibrationKey, 0);
-        for (Map.Entry<PenaltyGroupKey, PenaltyGroupKey> entry : keyMapping.entrySet()) {
-            PenaltyGroupKey real = entry.getKey();
-            PenaltyGroupKey mapped = resolveCalibrationKey(real);
-            if (!real.equals(calibrationKey) && calibrationKey.equals(mapped)) {
-                count += observationsByKey.getOrDefault(real, 0);
-            }
-        }
-        return count;
     }
 
     private PenaltyGroupKey resolveCalibrationKey(PenaltyGroupKey realKey) {

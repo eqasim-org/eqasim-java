@@ -23,8 +23,8 @@ public class TestFreespeedGroupStability {
         var categorizer = new LinkCategorizer(network, config);
         var promoted = categorizer.getFreespeedCalibrationKey(fast);
         var residential = categorizer.getFreespeedCalibrationKey(slow);
-        assertEquals(new FreespeedCalibrationKey(4, "urban", 0), promoted);
-        assertEquals(new FreespeedCalibrationKey(5, "urban", 0), residential);
+        assertEquals(new FreespeedCalibrationKey(4, "global"), promoted);
+        assertEquals(new FreespeedCalibrationKey(5, "global"), residential);
         assertEquals(promoted, categorizer.getFreespeedCalibrationKey(sameGroup));
 
         for (int pass = 0; pass < 3; pass++) {
@@ -37,8 +37,8 @@ public class TestFreespeedGroupStability {
             var copy = new RoadNetwork(network);
             assertSame(promoted, categorizer.getFreespeedCalibrationKey(copy.getLinks().get(fast.getId())));
             assertSame(residential, categorizer.getFreespeedCalibrationKey(copy.getLinks().get(slow.getId())));
-            // Penalty categorization deliberately continues to follow the live network.
-            assertEquals(5, categorizer.getPenaltyGroupKey(fast).getLinkCategory());
+            // Penalty groups also remain fixed during calibration.
+            assertEquals(4, categorizer.getPenaltyGroupKey(fast).getLinkCategory());
             fast.setFreespeed(50 / 3.6);
             slow.setFreespeed(36 / 3.6);
         }

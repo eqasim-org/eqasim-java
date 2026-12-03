@@ -24,6 +24,7 @@ import java.util.OptionalDouble;
 public class FreespeedAdapter implements IterationEndsListener, IterationStartsListener, ShutdownListener {
     private static final Logger logger = LogManager.getLogger(FreespeedAdapter.class);
 
+    private final FreeSpeedCalibrationConfigGroup regionalConfig;
     private final Network network;
     private final OutputDirectoryHierarchy outputHierarchy;
     private final LinkCategorizer categorizer;
@@ -48,6 +49,7 @@ public class FreespeedAdapter implements IterationEndsListener, IterationStartsL
                             TripsHandler tripsHandler
                             ) {
         this.network = network;
+        this.regionalConfig = freespeedConfig;
         this.penaltiesAdapter = penaltiesAdapter;
         this.outputHierarchy = outputHierarchy;
         this.categorizer = categorizer;
@@ -57,8 +59,8 @@ public class FreespeedAdapter implements IterationEndsListener, IterationStartsL
         this.updateStartIteration = freespeedConfig.getWarmupIterations();
         this.isActivated = config.isFreeSpeedFactorActivated() && config.isActivated();
         this.isCalibrating = this.isActivated && config.isFreeSpeedFactorCalibrationActivated();
-        this.hasFactorsFile = freespeedConfig.hasFactorsFile();
-        this.useLinkAttributes = !isCalibrating && !hasFactorsFile;
+        this.hasFactorsFile = !freespeedConfig.getRegionsFile().isBlank();
+        this.useLinkAttributes = !isCalibrating && !hasFactorsFile && !freespeedConfig.getResetFactorsToOne();
 
         if (isActivated) {
             for (Link link : network.getLinks().values()) {
@@ -77,8 +79,12 @@ public class FreespeedAdapter implements IterationEndsListener, IterationStartsL
             if (!useLinkAttributes) {
                 Map<FreespeedCalibrationKey, Double> initialFactors = loadFactorsFromNetworkAttributes();
                 if (hasFactorsFile) {
-                    initialFactors.putAll(FreespeedCsvHandler.readFactors(freespeedConfig.getFactorsFile()));
+                    for(String region:freespeedConfig.getRegions().names()) for(int c=1;c<=5;c++) {
+                        Double value=freespeedConfig.getRegions().initial(region,c);
+                        if(value!=null) initialFactors.put(new FreespeedCalibrationKey(c,region),value);
+                    }
                 }
+                if(freespeedConfig.getResetFactorsToOne()) initialFactors.replaceAll((key,value)->1.0);
                 factorManager.loadFactors(initialFactors);
             }
             applyFactors();
@@ -93,7 +99,7 @@ public class FreespeedAdapter implements IterationEndsListener, IterationStartsL
             } else {
                 logger.info("Freespeed objective is active in fixed mode. {}",
                         useLinkAttributes ? "Using each link's speedFactor directly, without regional grouping."
-                                : "Using grouped factors with CSV overrides.");
+                                : "Using grouped factors with region-table overrides.");
             }
         }
     }
@@ -150,6 +156,9 @@ public class FreespeedAdapter implements IterationEndsListener, IterationStartsL
 
     @Override
     public void notifyShutdown(ShutdownEvent event) {
+        if(isActivated && regionalConfig.getRegions().hasFile()) regionalConfig.getRegions().write(
+                outputHierarchy.getOutputFilename("final_freespeed_regions"+regionalConfig.getRegions().extension()),
+                (name,c)->factorManager.getFactor(new FreespeedCalibrationKey(c,name)),true);
         if (!isActivated) {
             return;
         }
@@ -259,7 +268,7 @@ public class FreespeedAdapter implements IterationEndsListener, IterationStartsL
         FreespeedCsvHandler.writeFactors(factorsFile, factorManager.getFactorsSnapshot());
         FreespeedCsvHandler.writeGroupStats(groupsFile, groupStats);
         FreespeedCsvHandler.writeDiagnostics(diagnosticsFile, factorManager.getDiagnosticsSnapshot());
-        FreespeedCsvHandler.logFactorsByMunicipalityType(logger, factorManager.getFactorsSnapshot());
+        FreespeedCsvHandler.logFactorsByRegion(logger, factorManager.getFactorsSnapshot());
     }
 
 }

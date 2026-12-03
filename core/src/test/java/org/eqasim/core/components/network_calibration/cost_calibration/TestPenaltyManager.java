@@ -31,26 +31,25 @@ public class TestPenaltyManager {
         for (int i = 0; i < 10; i++) {
             manager.updatePenalty(key, 1.0, 0.1, 0.1);
         }
-        assertEquals(0.3, manager.getPenalty(key), 1.0e-12);
+        assertEquals(0.25, manager.getPenalty(key), 1.0e-12);
 
         for (int i = 0; i < 10; i++) {
             manager.updatePenalty(key, -1.0, 0.1, 0.1);
         }
-        assertEquals(-0.1, manager.getPenalty(key), 1.0e-12);
+        assertEquals(0.0, manager.getPenalty(key), 1.0e-12);
     }
 
     @Test
     public void testAverageOfLastFourPenalties() {
         NetworkCalibrationConfigGroup config = createConfig();
-        config.getCostCalibrationConfigGroup().setMaxPenalty(1.0);
         PenaltyManager manager = new PenaltyManager(config, config.getCostCalibrationConfigGroup());
         PenaltyGroupKey key = new PenaltyGroupKey(1, true, 0);
 
         for (int i = 0; i < 5; i++) {
-            manager.updatePenalty(key, 1.0, 0.5, 0.2);
+            manager.updatePenalty(key, 1.0, 0.5, 0.02);
         }
 
-        assertEquals(0.7, manager.getAverageOfLastFourPenalties(key), 1.0e-12);
+        assertEquals(0.07, manager.getAverageOfLastFourPenalties(key), 1.0e-12);
     }
 
     @Test
@@ -72,8 +71,6 @@ public class TestPenaltyManager {
         config.setCalibrate(true);
         CostCalibrationConfigGroup costConfig = config.getCostCalibrationConfigGroup();
         config.setObjective("penalty");
-        costConfig.setMinPenalty(-0.1);
-        costConfig.setMaxPenalty(0.3);
         return config;
     }
 }

@@ -31,6 +31,7 @@ import java.util.OptionalDouble;
 public class PenaltiesAdapter implements IterationStartsListener, IterationEndsListener, ShutdownListener {
     private static final Logger logger = LogManager.getLogger(PenaltiesAdapter.class);
 
+    private final CostCalibrationConfigGroup regionalConfig;
     private final CountsProcessor countsProcessor;
     private final FlowProcessor flowProcessor;
     private final Network network;
@@ -74,6 +75,7 @@ public class PenaltiesAdapter implements IterationStartsListener, IterationEndsL
                             EqasimConfigGroup eqasimConfig, LinkCategorizer categorizer,
                             PenaltyKeyManager penaltyKeyManager, PenaltyManager penaltyManager) {
         this.network = network;
+        this.regionalConfig = costConfig;
         this.sampleSize = eqasimConfig.getSampleSize();
         this.updateInterval = costConfig.getUpdateInterval();
         this.outputHierarchy = outputHierarchy;
@@ -86,7 +88,7 @@ public class PenaltiesAdapter implements IterationStartsListener, IterationEndsL
         this.isCalibrating = this.isActivated && config.isLinkPenaltyCalibrationActivated();
         this.warmupIterations = costConfig.getWarmupIterations();
         this.endIteration = costConfig.getEndIteration();
-        this.hasPenaltiesFile = costConfig.hasPenaltiesFile();
+        this.hasPenaltiesFile = !costConfig.getRegionsFile().isBlank();
         this.useLinkAttributes = !isCalibrating && !hasPenaltiesFile && !costConfig.getResetPenaltiesToZeros();
         this.initialLearningRate = costConfig.getInitialLearningRate();
         this.minimumLearningRate = costConfig.getMinimumLearningRate();
@@ -107,15 +109,21 @@ public class PenaltiesAdapter implements IterationStartsListener, IterationEndsL
         if (isActivated) {
             if (costConfig.getResetPenaltiesToZeros()) {
                 penaltyManager.loadInitialPenalties(Map.of());
-                logger.info("Penalty calibration starts from zero; network attributes and penalties CSV are ignored.");
+                logger.info("Penalty calibration starts from zero; network attributes and region initial values are ignored.");
             } else if (useLinkAttributes) {
                 logger.info("Penalty objective is active in fixed mode. Using each link's penalty directly, without regional grouping.");
             } else {
-                penaltyManager.loadInitialPenalties(loadInitialPenaltiesFromNetwork());
                 if (hasPenaltiesFile) {
-                    penaltyManager.loadFromCsv(costConfig.getPenaltiesFile());
+                    Map<PenaltyGroupKey,Double> values = loadInitialPenaltiesFromNetwork();
+                    for(String region:costConfig.getRegions().names()) for(int c=1;c<=5;c++) {
+                        Double value=costConfig.getRegions().initial(region,c);
+                        if(value!=null) values.put(new PenaltyGroupKey(c,region),value);
+                    }
+                    penaltyManager.loadInitialPenalties(values);
+                } else {
+                    penaltyManager.loadInitialPenalties(loadInitialPenaltiesFromNetwork());
                 }
-                logger.info("Penalty objective is active in {} mode. Initial penalties are loaded from CSV when provided, otherwise from link attributes.",
+                logger.info("Penalty objective is active in {} mode. Initial penalties are loaded from the region table when provided, otherwise from link attributes.",
                         isCalibrating ? "calibration" : "fixed");
             }
         }
@@ -248,6 +256,9 @@ public class PenaltiesAdapter implements IterationStartsListener, IterationEndsL
 
     @Override
     public void notifyShutdown(ShutdownEvent event) {
+        if(isActivated && regionalConfig.getRegions().hasFile()) regionalConfig.getRegions().write(
+                outputHierarchy.getOutputFilename("final_penalty_regions"+regionalConfig.getRegions().extension()),
+                (name,c)->persistedPenalty(penaltyKeyManager.toCalibrationKey(new PenaltyGroupKey(c,name))),false);
         if (!isActivated || useLinkAttributes) {
             return;
         }
@@ -269,14 +280,17 @@ public class PenaltiesAdapter implements IterationStartsListener, IterationEndsL
                 continue;
             }
 
-            double penaltyFactor = isCalibrating
-                    ? Math.round(penaltyManager.getAverageOfLastFourPenalties(calibrationKey) * 1000.0) / 1000.0
-                    : penaltyManager.getPenalty(calibrationKey);
+            double penaltyFactor = persistedPenalty(calibrationKey);
             NetworkCalibrationUtils.writeDoubleAttribute(link, NetworkCalibrationUtils.PENALTY_ATTRIBUTE, penaltyFactor);
             persisted++;
         }
         logger.info("Persisted penalty attribute '{}' for {} links.", NetworkCalibrationUtils.PENALTY_ATTRIBUTE, persisted);
 
+    }
+
+    private double persistedPenalty(PenaltyGroupKey key) {
+        return isCalibrating ? Math.round(penaltyManager.getAverageOfLastFourPenalties(key)*1000.0)/1000.0
+                : penaltyManager.getPenalty(key);
     }
 
 

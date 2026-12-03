@@ -43,7 +43,7 @@ public class TestMultiModeRouterSettings {
         Path config = config("""
                 <module name="global"><param name="numberOfThreads" value="3" /></module>
                 <module name="eqasim"><param name="routingDistanceUtility" value="0.8" /></module>
-                <module name="eqasim:networkCalibration">
+                <module name="eqasim:networkParameters">
                   <param name="tollsValueOfTime" value="27" /><param name="tollsSigma" value="0.7" />
                 </module>
                 """);
@@ -68,7 +68,7 @@ public class TestMultiModeRouterSettings {
         for (String body : List.of("", """
                 <module name="global"><param name="coordinateSystem" value="EPSG:2056" /></module>
                 <module name="eqasim"><param name="sampleSize" value="0.1" /></module>
-                <module name="eqasim:networkCalibration"><param name="activate" value="false" /></module>
+                <module name="eqasim:networkParameters"><param name="activate" value="false" /></module>
                 """)) {
             var settings = settings(config(body));
             settings.threads = 7;
@@ -82,7 +82,7 @@ public class TestMultiModeRouterSettings {
             assertEquals(0.3, settings.tollsSigma, 0);
         }
         var partial = settings(config("""
-                <module name="eqasim:networkCalibration"><param name="tollsSigma" value="0.9" /></module>
+                <module name="eqasim:networkParameters"><param name="tollsSigma" value="0.9" /></module>
                 """));
         partial.applyConfigDefaults(MultiModeRouter.loadConfig(partial));
         assertEquals(15, partial.tollsValueOfTime, 0);
@@ -107,7 +107,7 @@ public class TestMultiModeRouterSettings {
     @Test
     public void invalidConfigTollParametersFailAndCliOverrideTakesPrecedence() throws Exception {
         Path config = config("""
-                <module name="eqasim:networkCalibration"><param name="tollsSigma" value="-1" /></module>
+                <module name="eqasim:networkParameters"><param name="tollsSigma" value="-1" /></module>
                 """);
         var invalid = settings(config);
         assertThrows(IllegalArgumentException.class, () -> new MultiModeRouter(invalid));
@@ -121,7 +121,7 @@ public class TestMultiModeRouterSettings {
         Path network = network();
         Path config = config("""
                 <module name="global"><param name="numberOfThreads" value="2" /></module>
-                <module name="eqasim:networkCalibration">
+                <module name="eqasim:networkParameters">
                   <param name="tollsValueOfTime" value="15" /><param name="tollsSigma" value="1" />
                 </module>
                 """);

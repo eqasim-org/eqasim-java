@@ -16,7 +16,7 @@ import java.util.Set;
 
 /**
  * Categorizes links by road type and location. Freespeed groups capture the input
- * network before factor application; penalty categories follow live link properties.
+ * network before factor application. Both memberships remain fixed.
  */
 public class LinkCategorizer {
     private static final Logger logger = LogManager.getLogger(LinkCategorizer.class);
@@ -33,136 +33,41 @@ public class LinkCategorizer {
                                     "residential", "unclassified", "living_street", "service", "track");
     public static final int UNKNOWN_CATEGORY = 0;
 
-    private final Map<Id<Link>, Integer> penaltiesSpecialRegionByLinkId = new HashMap<>();
-    private final Map<Id<Link>, Integer> freespeedSpecialRegionByLinkId = new HashMap<>();
-    private final boolean hasPenaltySpecialRegions;
-    private final boolean hasFreespeedSpecialRegions;
-    // Ten immutable group keys per configured region, shared by all links and
-    // routing workers. Cache the key values, not a link's changing category.
-    private final PenaltyGroupKey[][][] penaltyKeys;
-    // Indexed by link ID so filtered routing copies use exactly the same group.
-    // Values are immutable and shared by links belonging to the same group.
     private final IdMap<Link, FreespeedCalibrationKey> freespeedKeys = new IdMap<>(Link.class);
     private final double categoryFivePromotionLaneThreshold;
     private final double categoryFivePromotionSpeedThreshold;
 
     /**
-     * Constructs a LinkCategorizer. Urban/rural separation is always active.
+     * Constructs immutable road/region groups and releases spatial lookup data.
      * @param config Network Calibration Config group.
      */
+    private final IdMap<Link, PenaltyGroupKey> fixedPenaltyKeys = new IdMap<>(Link.class);
     public LinkCategorizer(Network network, NetworkCalibrationConfigGroup config) {
-        this.categoryFivePromotionLaneThreshold = config.getCategoryFivePromotionLaneThreshold();
-        this.categoryFivePromotionSpeedThreshold = config.getCategoryFivePromotionSpeedThreshold() / 3.6;
-        // Fixed link attributes already contain the regional calibration result.
-        // Only calibration or an explicit group CSV needs spatial classification.
-        var costConfig = config.getCostCalibrationConfigGroup();
-        boolean penaltyGroupsNeeded = config.isActivated() && config.isLinkPenaltyActivated()
-                && (config.isLinkPenaltyCalibrationActivated()
-                    || (costConfig.hasPenaltiesFile() && !costConfig.getResetPenaltiesToZeros()));
-        List<String> penaltiesSpecialRegionFiles = penaltyGroupsNeeded ? costConfig.getSpecialRegionFiles() : List.of();
-        this.hasPenaltySpecialRegions = !penaltiesSpecialRegionFiles.isEmpty();
-
-        var speedConfig = config.getFreeSpeedCalibrationConfigGroup();
-        boolean freespeedGroupsNeeded = config.isActivated() && config.isFreeSpeedFactorActivated()
-                && (config.isFreeSpeedFactorCalibrationActivated() || speedConfig.hasFactorsFile());
-        List<String> freespeedSpecialRegionFiles = freespeedGroupsNeeded ? speedConfig.getSpecialRegionFiles() : List.of();
-        this.hasFreespeedSpecialRegions = !freespeedSpecialRegionFiles.isEmpty();
-
-        initSpecialRegions(network, penaltiesSpecialRegionFiles, freespeedSpecialRegionFiles);
-        initializeFreespeedGroups(network);
-        penaltyKeys = new PenaltyGroupKey[5][2][penaltiesSpecialRegionFiles.size() + 1];
-        for (int category = 1; category <= 5; category++) {
-            for (int urban = 0; urban <= 1; urban++) {
-                for (int region = 0; region <= penaltiesSpecialRegionFiles.size(); region++) {
-                    penaltyKeys[category - 1][urban][region] = new PenaltyGroupKey(category, urban == 1, region);
-                }
+        categoryFivePromotionLaneThreshold = config.getCategoryFivePromotionLaneThreshold();
+        categoryFivePromotionSpeedThreshold = config.getCategoryFivePromotionSpeedThreshold() / 3.6;
+        var cost=config.getCostCalibrationConfigGroup(); var speed=config.getFreeSpeedCalibrationConfigGroup();
+        if(config.isLinkPenaltyActivated()) cost.loadRegions(network, networkCrs(config));
+        if(config.isFreeSpeedFactorActivated()) speed.loadRegions(network, networkCrs(config));
+        Map<PenaltyGroupKey,PenaltyGroupKey> penalties=new HashMap<>();
+        Map<FreespeedCalibrationKey,FreespeedCalibrationKey> factors=new HashMap<>();
+        for(Link link:network.getLinks().values()) {
+            int category=getBaseCategory(link);
+            if(category==UNKNOWN_CATEGORY) continue;
+            var factor=new FreespeedCalibrationKey(category,speed.getRegions().region(link));
+            freespeedKeys.put(link.getId(),factors.computeIfAbsent(factor,k->k));
+            if(!isOutsideLink(link)) {
+                var penalty=new PenaltyGroupKey(category,cost.getRegions().region(link));
+                fixedPenaltyKeys.put(link.getId(),penalties.computeIfAbsent(penalty,k->k));
             }
         }
+        cost.getRegions().releaseAssignments(); speed.getRegions().releaseAssignments();
+
     }
-
-    /**
-     * Keys management
-     */
-
-    public PenaltyGroupKey getPenaltyGroupKey(Link link) {
-        int linkCategory = getBaseCategory(link);
-        if (!isCarLink(link) || linkCategory == UNKNOWN_CATEGORY || isOutsideLink(link)) {
-            return null;
-        }
-
-        // Re-evaluate current lanes/freespeed and attributes above: calibration
-        // can promote category five to four, and penalties are updated separately.
-        boolean urban = isUrbanLink(link);
-        int region = getPenaltiesSpecialRegionId(link);
-        if (linkCategory >= 1 && linkCategory <= 5 && region >= 0 && region < penaltyKeys[0][0].length) {
-            return penaltyKeys[linkCategory - 1][urban ? 1 : 0][region];
-        }
-        // Preserve extension/subclass behavior for regions outside the configured pool.
-        return new PenaltyGroupKey(linkCategory, urban, region);
-    }
-
-    /** Stable input-network group, also for routing copies with the same link ID; null if initially ineligible. */
-    public FreespeedCalibrationKey getFreespeedCalibrationKey(Link link) {
-        return freespeedKeys.get(link.getId());
-    }
-
-    /** Capture groups before initial factors are applied; calibration must not regroup its own observations. */
-    private void initializeFreespeedGroups(Network network) {
-        Map<FreespeedCalibrationKey, FreespeedCalibrationKey> groups = new HashMap<>();
-        for (Link link : network.getLinks().values()) {
-            int category = getBaseCategory(link);
-            if (category == UNKNOWN_CATEGORY) continue;
-            var key = new FreespeedCalibrationKey(category, getMunicipalityType(link), getFreespeedSpecialRegionId(link));
-            freespeedKeys.put(link.getId(), groups.computeIfAbsent(key, v -> v));
-        }
-    }
-
-    /**
-     * Special regions
-     */
-
-    public int getPenaltiesSpecialRegionId(Link link) {
-        return penaltiesSpecialRegionByLinkId.getOrDefault(link.getId(), 0);
-    }
-
-    public int getFreespeedSpecialRegionId(Link link) {
-        return freespeedSpecialRegionByLinkId.getOrDefault(link.getId(), 0);
-    }
-
-    private void initSpecialRegions(Network network, List<String> penaltiesSpecialRegionFiles, List<String> freespeedSpecialRegionFiles) {
-        if (hasPenaltySpecialRegions) {
-            for (int index = 0; index < penaltiesSpecialRegionFiles.size(); index++) {
-                String file = penaltiesSpecialRegionFiles.get(index);
-                int specialRegionId = index + 1;
-                SpecialRegionsReader specialRegionsReader = new SpecialRegionsReader(file);
-                logger.info("Loaded special region file {} (id={}) with {} geometries.",
-                        file, specialRegionId, specialRegionsReader.getNumberOfRegions());
-
-                for (Id<Link> linkId : specialRegionsReader.getLinksInSpecialRegions(network)) {
-                    penaltiesSpecialRegionByLinkId.putIfAbsent(linkId, specialRegionId);
-                }
-            }
-
-            logger.info("Network has {} links assigned to penalties special regions.", penaltiesSpecialRegionByLinkId.size());
-        }
-
-
-        if (hasFreespeedSpecialRegions) {
-            for (int index = 0; index < freespeedSpecialRegionFiles.size(); index++) {
-                String file = freespeedSpecialRegionFiles.get(index);
-                int specialRegionId = index + 1;
-                SpecialRegionsReader specialRegionsReader = new SpecialRegionsReader(file);
-                logger.info("Loaded freespeed special region file {} (id={}) with {} geometries.",
-                        file, specialRegionId, specialRegionsReader.getNumberOfRegions());
-
-                for (Id<Link> linkId : specialRegionsReader.getLinksInSpecialRegions(network)) {
-                    freespeedSpecialRegionByLinkId.putIfAbsent(linkId, specialRegionId);
-                }
-            }
-
-            logger.info("Network has {} links assigned to freespeed special regions.", freespeedSpecialRegionByLinkId.size());
-        }
-    }
+    private String networkCrs(NetworkCalibrationConfigGroup config) { return config.getRegionCoordinateSystem(); }
+    public PenaltyGroupKey getPenaltyGroupKey(Link link) { return fixedPenaltyKeys.get(link.getId()); }
+    public FreespeedCalibrationKey getFreespeedCalibrationKey(Link link) { return freespeedKeys.get(link.getId()); }
+    public int getPenaltiesSpecialRegionId(Link link) { return 0; }
+    public int getFreespeedSpecialRegionId(Link link) { return 0; }
 
     /**
      * Osm Categories

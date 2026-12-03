@@ -313,14 +313,10 @@ public class NetworkCalibrationModule extends AbstractEqasimExtension {
         if (costActive) {
             requirePositive("costCalibration.updateInterval", costConfig.getUpdateInterval());
             requireNonNegative("costCalibration.warmupIterations", costConfig.getWarmupIterations());
-            if (costConfig.getMinPenalty() > costConfig.getMaxPenalty()) {
-                throw new IllegalArgumentException("costCalibration.minPenalty must be <= maxPenalty.");
-            }
             requirePositive("costCalibration.learningRateDecayScale", costConfig.getLearningRateDecayScale());
             requireFraction("costCalibration.signReversalFactor", costConfig.getSignReversalFactor());
             requireFraction("costCalibration.minimumGainMultiplier", costConfig.getMinimumGainMultiplier());
             requireFraction("costCalibration.gainRecoveryRate", costConfig.getGainRecoveryRate());
-            requirePositive("costCalibration.minObservationsUrbanRural", costConfig.getMinObservationsUrbanRural());
             requirePositive("costCalibration.minObservationsSpecialRegion", costConfig.getMinObservationsSpecialRegion());
         }
 
@@ -331,9 +327,6 @@ public class NetworkCalibrationModule extends AbstractEqasimExtension {
             }
             requirePositive("freespeedCalibration.updateInterval", freespeedConfig.getUpdateInterval());
             requireNonNegative("freespeedCalibration.warmupIterations", freespeedConfig.getWarmupIterations());
-            if (freespeedConfig.getMinFactor() <= 0.0 || freespeedConfig.getMinFactor() > freespeedConfig.getMaxFactor()) {
-                throw new IllegalArgumentException("freespeedCalibration.minFactor must be > 0 and <= maxFactor.");
-            }
             if (freespeedConfig.getTrimFraction() < 0.0 || freespeedConfig.getTrimFraction() >= 0.5) {
                 throw new IllegalArgumentException("freespeedCalibration.trimFraction must be in [0, 0.5).");
             }

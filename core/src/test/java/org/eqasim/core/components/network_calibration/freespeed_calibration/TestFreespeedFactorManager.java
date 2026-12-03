@@ -92,8 +92,6 @@ public class TestFreespeedFactorManager {
         config.setObjective("freespeed");
         freespeedConfig.setMinTripsPerGroup(minTripsPerGroup);
         freespeedConfig.setLearningRate(0.5);
-        freespeedConfig.setMinFactor(0.7);
-        freespeedConfig.setMaxFactor(1.3);
         freespeedConfig.setUnboundedInitialUpdates(0);
         freespeedConfig.setFrozenIterations(3);
         return config;

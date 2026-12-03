@@ -36,11 +36,11 @@ public class FreespeedCsvHandler {
 
     public static void writeFactors(String filename, Map<FreespeedCalibrationKey, Double> factors) {
         try (BufferedWriter writer = IOUtils.getBufferedWriter(filename)) {
-            writer.write("category;municipalityType;specialRegion;factor\n");
+            writer.write("road;region;factor\n");
             for (Map.Entry<FreespeedCalibrationKey, Double> entry : factors.entrySet()) {
                 FreespeedCalibrationKey key = entry.getKey();
                 double val = round(entry.getValue());
-                writer.write(key.getCategory() + ";" + key.getMunicipalityType() + ";" + key.getSpecialRegion() + ";" + val + "\n");
+                writer.write(key.getRoadName() + ";" + key.getRegionName() + ";" + val + "\n");
             }
         } catch (Exception e) {
             throw new RuntimeException("Error writing freespeed factors to file: " + filename, e);
@@ -49,14 +49,14 @@ public class FreespeedCsvHandler {
 
     public static void writeGroupStats(String filename, Map<FreespeedCalibrationKey, FreespeedFactorManager.GroupStats> groupStats) {
         try (BufferedWriter writer = IOUtils.getBufferedWriter(filename)) {
-            writer.write("category;municipalityType;specialRegion;tripCount;simulatedTime_s;observedTime_s;timeRatio;statsError;statsFactor\n");
+            writer.write("road;region;tripCount;simulatedTime_s;observedTime_s;timeRatio;statsError;statsFactor\n");
             for (Map.Entry<FreespeedCalibrationKey, FreespeedFactorManager.GroupStats> entry : groupStats.entrySet()) {
                 FreespeedCalibrationKey key = entry.getKey();
                 FreespeedFactorManager.GroupStats stats = entry.getValue();
                 double ratio = stats.observedTime > 0.0 ? stats.simulatedTime / stats.observedTime : Double.NaN;
                 double error = stats.getAverageErrors();
                 double proposedFactor = stats.getAverageFactor();
-                writer.write(key.getCategory() + ";" + key.getMunicipalityType() + ";" + key.getSpecialRegion() + ";" + stats.tripCount + ";"
+                writer.write(key.getRoadName() + ";" + key.getRegionName() + ";" + stats.tripCount + ";"
                         + round(stats.simulatedTime) + ";" + round(stats.observedTime) +";" + round(ratio) + ";"
                         + error + ";" + proposedFactor + "\n");
             }
@@ -67,13 +67,13 @@ public class FreespeedCsvHandler {
 
     public static void writeDiagnostics(String filename, Map<FreespeedCalibrationKey, FreespeedFactorManager.GroupDiagnostics> diagnostics) {
         try (BufferedWriter writer = IOUtils.getBufferedWriter(filename)) {
-            writer.write("category;municipalityType;specialRegion;frozen;noImprovementStreak;decisions;factors;errors\n");
+            writer.write("road;region;frozen;noImprovementStreak;decisions;factors;errors\n");
 
             for (Map.Entry<FreespeedCalibrationKey, FreespeedFactorManager.GroupDiagnostics> entry : diagnostics.entrySet()) {
                 FreespeedCalibrationKey key = entry.getKey();
                 FreespeedFactorManager.GroupDiagnostics d = entry.getValue();
 
-               writer.write(key.getCategory() + ";" + key.getMunicipalityType() + ";" + key.getSpecialRegion() + ";"
+               writer.write(key.getRoadName() + ";" + key.getRegionName() + ";"
                        + d.frozen + ";"
                        + d.noImprovementStreak + ";"
                        + joinStringList(d.decisions.toList().stream().map(String::valueOf).toList()) + ";"
@@ -111,7 +111,7 @@ public class FreespeedCsvHandler {
         return buffer.toString();
     }
 
-    public static void logFactorsByMunicipalityType(Logger logger, Map<FreespeedCalibrationKey, Double> factors) {
+    public static void logFactorsByRegion(Logger logger, Map<FreespeedCalibrationKey, Double> factors) {
         if (factors == null || factors.isEmpty()) {
             logger.info("No freespeed factors available.");
             return;
@@ -121,14 +121,14 @@ public class FreespeedCsvHandler {
 
         for (Map.Entry<FreespeedCalibrationKey, Double> entry : factors.entrySet()) {
             FreespeedCalibrationKey key = entry.getKey();
-            String municipalityType = String.valueOf(key.getMunicipalityType());
-            String category = key.getCategory() + "#" + key.getSpecialRegion();
+            String municipalityType = key.getRegionName();
+            String category = key.getRoadName();
 
             grouped.computeIfAbsent(municipalityType, k -> new java.util.TreeMap<>())
                     .put(category, entry.getValue());
         }
 
-        logger.info("Freespeed factors by municipality type:");
+        logger.info("Freespeed factors by named region:");
         for (Map.Entry<String, Map<String, Double>> municipalityEntry : grouped.entrySet()) {
             StringBuilder line = new StringBuilder();
             String mun = String.format("%-10s", municipalityEntry.getKey());

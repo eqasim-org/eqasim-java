@@ -13,8 +13,9 @@ public class FreespeedFactorManager {
 
     private final Map<FreespeedCalibrationKey, Double> factors = new HashMap<>();
     private final Map<FreespeedCalibrationKey, GroupDiagnostics> diagnostics = new HashMap<>();
-    private final double minFactor;
-    private final double maxFactor;
+    private final FreeSpeedCalibrationConfigGroup regionalConfig;
+    private final Map<FreespeedCalibrationKey,FreespeedCalibrationKey> fallback = new HashMap<>();
+    private boolean fallbackInitialized;
     private final double beta;
     private final boolean calibrate;
     private final int minTripsPerGroup;
@@ -29,8 +30,7 @@ public class FreespeedFactorManager {
     private final int keepFrozenFromIteration;
 
     public FreespeedFactorManager(NetworkCalibrationConfigGroup config, FreeSpeedCalibrationConfigGroup freespeedConfig) {
-        this.minFactor = freespeedConfig.getMinFactor();
-        this.maxFactor = freespeedConfig.getMaxFactor();
+        this.regionalConfig = freespeedConfig;
         this.beta = freespeedConfig.getLearningRate();
         this.calibrate = config.isFreeSpeedFactorActivated() && config.isActivated()
                 && config.isFreeSpeedFactorCalibrationActivated();
@@ -47,21 +47,28 @@ public class FreespeedFactorManager {
     }
 
     public double getFactor(FreespeedCalibrationKey key) {
-        return factors.getOrDefault(key, 1.0);
+        return factors.getOrDefault(fallback.getOrDefault(key,key), 1.0);
     }
 
     public Map<FreespeedCalibrationKey, Double> getFactorsSnapshot() {
-        return new HashMap<>(factors);
+        Map<FreespeedCalibrationKey,Double> snapshot=new HashMap<>();
+        for(var key:factors.keySet()) snapshot.put(key,getFactor(key));
+        return snapshot;
     }
 
     public void loadFactors(Map<FreespeedCalibrationKey, Double> loadedFactors) {
         factors.clear();
         diagnostics.clear();
+        fallback.clear();
+        fallbackInitialized=false;
 
         for (Map.Entry<FreespeedCalibrationKey, Double> entry : loadedFactors.entrySet()) {
-            double factor = clipFactor(entry.getValue());
+            if(!Double.isFinite(entry.getValue()) || entry.getValue()<=0) throw new IllegalArgumentException("Invalid initial factor: "+entry);
+            double factor = calibrate ? clipFactor(entry.getKey(),entry.getValue()) : entry.getValue();
             factors.put(entry.getKey(), factor);
         }
+        for(String region:regionalConfig.getRegions().names()) for(int c=1;c<=5;c++)
+            factors.putIfAbsent(new FreespeedCalibrationKey(c,region),clipFactor(new FreespeedCalibrationKey(c,region),1.0));
     }
     
     /**
@@ -79,6 +86,17 @@ public class FreespeedFactorManager {
             return;
         }
 
+        if(!fallbackInitialized) {
+            for(var entry:groupStats.entrySet()) if(!entry.getKey().getRegionName().equals("global") && entry.getValue().tripCount<minTripsPerGroup)
+                fallback.put(entry.getKey(),new FreespeedCalibrationKey(entry.getKey().getCategory(),"global"));
+            // Include groups with no accepted observation at all.
+            for(var key:factors.keySet()) if(!key.getRegionName().equals("global") && !groupStats.containsKey(key))
+                fallback.put(key,new FreespeedCalibrationKey(key.getCategory(),"global"));
+            fallbackInitialized=true;
+        }
+        Map<FreespeedCalibrationKey,GroupStats> merged=new HashMap<>();
+        for(var entry:groupStats.entrySet()) merged.computeIfAbsent(fallback.getOrDefault(entry.getKey(),entry.getKey()),k->new GroupStats(regionalConfig)).merge(entry.getValue());
+        groupStats=merged;
         numUpdates++;
         UpdateSummary summary = new UpdateSummary(iteration);
 
@@ -116,7 +134,7 @@ public class FreespeedFactorManager {
     }
 
     private GroupUpdateContext createGroupUpdateContext(FreespeedCalibrationKey key, GroupStats stats) {
-        double currentFactor = this.factors.getOrDefault(key, 1.0);
+        double currentFactor = this.factors.getOrDefault(fallback.getOrDefault(key,key), 1.0);
         GroupDiagnostics diagnostics = this.diagnostics.computeIfAbsent(key,
                 ignored -> new GroupDiagnostics(Decision.FIRST, currentFactor, Double.NaN,
                         historySize, frozenIterations, keepFrozenFromIteration));
@@ -174,7 +192,7 @@ public class FreespeedFactorManager {
             context.diagnostics.frozen++;
             summary.frozen++;
 
-            double rollbackFactor = getRollbackFactor(context.diagnostics, context.currentFactor);
+            double rollbackFactor = getRollbackFactor(context.key, context.diagnostics, context.currentFactor);
             factors.put(context.key, rollbackFactor);
             context.diagnostics.add(Decision.SKIPPED_NO_MORE_IMPROVEMENT, rollbackFactor, context.currentError);
         } else {
@@ -184,13 +202,13 @@ public class FreespeedFactorManager {
         summary.skipped++;
     }
 
-    private double getRollbackFactor(GroupDiagnostics diagnostics, double currentFactor) {
+    private double getRollbackFactor(FreespeedCalibrationKey key, GroupDiagnostics diagnostics, double currentFactor) {
         Double rollbackFactor = diagnostics.lastFactors.getFromLast(diagnostics.noImprovementStreak);
         if (rollbackFactor == null || !Double.isFinite(rollbackFactor)) {
             return currentFactor;
         }
 
-        return clipFactor(rollbackFactor);
+        return clipFactor(key,rollbackFactor);
     }
 
     private void applyFactorUpdate(GroupUpdateContext context, UpdateSummary summary) {
@@ -204,7 +222,7 @@ public class FreespeedFactorManager {
             return;
         }
 
-        double newFactor = computeUpdatedFactor(context.currentFactor, candidateFactor);
+        double newFactor = computeUpdatedFactor(context.key, context.currentFactor, candidateFactor);
         factors.put(context.key, newFactor);
         context.diagnostics.add(Decision.UPDATED, newFactor, context.currentError);
         summary.updated++;
@@ -215,10 +233,10 @@ public class FreespeedFactorManager {
     }
 
     private double computeCandidateFactor(GroupUpdateContext context) {
-        return clipFactor(context.stats.getAverageFactor() * context.currentFactor);
+        return clipFactor(context.key,context.stats.getAverageFactor() * context.currentFactor);
     }
 
-    private double computeUpdatedFactor(double currentFactor, double candidateFactor) {
+    private double computeUpdatedFactor(FreespeedCalibrationKey key, double currentFactor, double candidateFactor) {
         double effectiveBeta = numUpdates > unboundedInitialUpdates
                 ? clipValue(beta * 2.0 / Math.max(1.0, numUpdates - unboundedInitialUpdates),
                         minEffectiveLearningRate, maxEffectiveLearningRate)
@@ -226,7 +244,7 @@ public class FreespeedFactorManager {
         double maximumStep = numUpdates > unboundedInitialUpdates ? maxFactorStep : 1.0;
         double rawStep = (candidateFactor - currentFactor) * effectiveBeta;
         double boundedStep = clipValue(rawStep, -maximumStep, maximumStep);
-        return clipFactor(currentFactor + boundedStep);
+        return clipFactor(key,currentFactor + boundedStep);
     }
 
     private void logUpdateSummary(int groupsWithStats, UpdateSummary summary) {
@@ -247,8 +265,8 @@ public class FreespeedFactorManager {
         return new HashMap<>(diagnostics);
     }
 
-    private double clipFactor(double factor) {
-        return clipValue(factor, minFactor, maxFactor);
+    private double clipFactor(FreespeedCalibrationKey key, double factor) {
+        return clipValue(factor,regionalConfig.getRegions().minimum(key.getRegionName(),key.getCategory(),true),regionalConfig.getRegions().maximum(key.getRegionName(),key.getCategory(),true));
     }
 
     private double clipValue(double x, double min, double max) {

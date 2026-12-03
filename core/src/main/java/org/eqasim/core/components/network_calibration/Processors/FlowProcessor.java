@@ -149,9 +149,9 @@ public class FlowProcessor {
         String outputFile = outputHierarchy.getIterationFilename(iteration, "flow_by_link_category.csv");
 
         try (BufferedWriter writer = getBufferedWriter(outputFile)) {
-            writer.write("linkCategory;isUrban;specialRegion;averageFlow(veh/h/lane)\n");
+            writer.write("road;region;averageFlow(veh/h/lane)\n");
             for (PenaltyGroupKey key : flowPerGroup.keySet()) {
-                writer.write(key.getLinkCategory() + ";" + key.isUrban() + ";" + key.getSpecialRegion() + ";" + flowPerGroup.get(key) + "\n");
+                writer.write(key.getRoadName() + ";" + key.getRegionName() + ";" + flowPerGroup.get(key) + "\n");
             }
             logger.info("Saved flow by link category to {}", outputFile);
         } catch (Exception e) {

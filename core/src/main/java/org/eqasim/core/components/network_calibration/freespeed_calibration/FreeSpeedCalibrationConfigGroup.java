@@ -4,11 +4,8 @@ import org.matsim.core.config.Config;
 import org.matsim.core.config.ConfigGroup;
 import org.matsim.core.config.ReflectiveConfigGroup;
 
-import java.io.File;
 import java.net.URL;
-import java.util.List;
 import java.util.Map;
-import java.util.stream.Stream;
 
 public class FreeSpeedCalibrationConfigGroup extends ReflectiveConfigGroup {
     public static final String GROUP_NAME = "freespeedCalibration";
@@ -16,10 +13,6 @@ public class FreeSpeedCalibrationConfigGroup extends ReflectiveConfigGroup {
     private static final String UPDATE_INTERVAL = "updateInterval";
     private static final String WARMUP_ITERATIONS = "warmupIterations";
     private static final String OBSERVED_TRIPS_FILE = "observedTripsFile";
-    private static final String FACTORS_FILE = "factorsFile";
-    private static final String SPECIAL_REGION_PATH = "specialRegionPath";
-    private static final String MIN_FACTOR = "minFactor";
-    private static final String MAX_FACTOR = "maxFactor";
     private static final String MIN_TRIPS_PER_GROUP = "minTripsPerGroup";
     private static final String LEARNING_RATE = "learningRate";
     private static final String HISTORY_SIZE = "historySize";
@@ -43,10 +36,6 @@ public class FreeSpeedCalibrationConfigGroup extends ReflectiveConfigGroup {
     private int updateInterval = 5;
     private int warmupIterations = 30;
     private String observedTripsFile = "";
-    private String factorsFile = "";
-    private String specialRegionPath = "";
-    private double minFactor = 0.5;
-    private double maxFactor = 1.3;
     private int minTripsPerGroup = 50;
     private double learningRate = 0.7;
     private int historySize = 5;
@@ -71,16 +60,29 @@ public class FreeSpeedCalibrationConfigGroup extends ReflectiveConfigGroup {
         super(GROUP_NAME);
     }
 
+
+    private String regionsFile = "";
+    private String regionIoPython = "python";
+    private org.eqasim.core.components.network_calibration.RegionTable regions = new org.eqasim.core.components.network_calibration.RegionTable();
+    @StringGetter("regionsFile") public String getRegionsFile() { return regionsFile; }
+    @StringSetter("regionsFile") public void setRegionsFile(String value) { regionsFile = value; }
+    @StringGetter("regionIoPython") public String getRegionIoPython() { return regionIoPython; }
+    @StringSetter("regionIoPython") public void setRegionIoPython(String value) { regionIoPython = value; }
+    public org.eqasim.core.components.network_calibration.RegionTable getRegions() { return regions; }
+    public void loadRegions(org.matsim.api.core.v01.network.Network network, String crs) {
+        regions = org.eqasim.core.components.network_calibration.RegionTable.load(regionsFile, regionIoPython, crs, network, true);
+    }
+    private boolean resetFactorsToOne;
+    @StringGetter("resetFactorsToOne") public boolean getResetFactorsToOne() { return resetFactorsToOne; }
+    @StringSetter("resetFactorsToOne") public void setResetFactorsToOne(boolean value) { resetFactorsToOne=value; }
+
     @Override
     public Map<String, String> getComments() {
         Map<String, String> comments = super.getComments();
         comments.put(UPDATE_INTERVAL, "Iterations between freespeed-factor updates (default: 5)");
         comments.put(WARMUP_ITERATIONS, "Iterations before the first freespeed update (default: 20)");
         comments.put(OBSERVED_TRIPS_FILE, "Observed trips CSV used for freespeed calibration");
-        comments.put(FACTORS_FILE, "Optional initial factors CSV with columns category;municipalityType;specialRegion;factor");
-        comments.put(SPECIAL_REGION_PATH, "Semicolon-separated GeoJSON files defining freespeed-calibration regions");
-        comments.put(MIN_FACTOR, "Minimum freespeed factor (default: 0.5)");
-        comments.put(MAX_FACTOR, "Maximum freespeed factor (default: 1.3)");
+
         comments.put(MIN_TRIPS_PER_GROUP, "Minimum routed trips required to update a group (default: 50)");
         comments.put(LEARNING_RATE, "Base factor-update learning rate (default: 0.5)");
         comments.put(HISTORY_SIZE, "Number of factor decisions retained for convergence diagnostics (default: 5)");
@@ -110,17 +112,6 @@ public class FreeSpeedCalibrationConfigGroup extends ReflectiveConfigGroup {
     @StringGetter(OBSERVED_TRIPS_FILE) public String getObservedTripsFile() { return observedTripsFile; }
     @StringSetter(OBSERVED_TRIPS_FILE) public void setObservedTripsFile(String value) { observedTripsFile = value; }
     public boolean hasObservedTripsFile() { return !observedTripsFile.isBlank() && observedTripsFile.endsWith(".csv"); }
-    @StringGetter(FACTORS_FILE) public String getFactorsFile() { return factorsFile; }
-    @StringSetter(FACTORS_FILE) public void setFactorsFile(String value) { factorsFile = value; }
-    public boolean hasFactorsFile() { return !factorsFile.isBlank() && factorsFile.endsWith(".csv"); }
-    @StringGetter(SPECIAL_REGION_PATH) public String getSpecialRegionPath() { return specialRegionPath; }
-    @StringSetter(SPECIAL_REGION_PATH) public void setSpecialRegionPath(String value) { specialRegionPath = value; }
-    public List<String> getSpecialRegionFiles() { return splitPaths(specialRegionPath); }
-    public boolean hasSpecialRegions() { return !getSpecialRegionFiles().isEmpty() && getSpecialRegionFiles().stream().allMatch(path -> path.endsWith("json") && new File(path).exists()); }
-    @StringGetter(MIN_FACTOR) public double getMinFactor() { return minFactor; }
-    @StringSetter(MIN_FACTOR) public void setMinFactor(double value) { minFactor = value; }
-    @StringGetter(MAX_FACTOR) public double getMaxFactor() { return maxFactor; }
-    @StringSetter(MAX_FACTOR) public void setMaxFactor(double value) { maxFactor = value; }
     @StringGetter(MIN_TRIPS_PER_GROUP) public int getMinTripsPerGroup() { return minTripsPerGroup; }
     @StringSetter(MIN_TRIPS_PER_GROUP) public void setMinTripsPerGroup(int value) { minTripsPerGroup = value; }
     @StringGetter(LEARNING_RATE) public double getLearningRate() { return learningRate; }
@@ -161,21 +152,14 @@ public class FreeSpeedCalibrationConfigGroup extends ReflectiveConfigGroup {
     @StringSetter(MAX_TRAVEL_TIME_ERROR) public void setMaxTravelTimeError(double value) { maxTravelTimeError = value; }
 
     public void applyContext(Config config) {
+        regionsFile = resolvePath(config, regionsFile);
         observedTripsFile = resolvePath(config, observedTripsFile);
-        factorsFile = resolvePath(config, factorsFile);
-        specialRegionPath = splitPaths(specialRegionPath).stream()
-                .map(path -> resolvePath(config, path))
-                .reduce((a, b) -> a + ";" + b)
-                .orElse("");
-    }
-
-    private static List<String> splitPaths(String paths) {
-        return Stream.of(paths.split(";")).map(String::trim).filter(path -> !path.isEmpty()).toList();
     }
 
     private static String resolvePath(Config config, String path) {
         if (path.isBlank()) return path;
         URL url = ConfigGroup.getInputFileURL(config.getContext(), path);
-        return url == null ? path : url.getPath();
+        try { return url == null ? path : java.nio.file.Path.of(url.toURI()).toString(); }
+        catch (java.net.URISyntaxException e) { throw new IllegalArgumentException("Invalid input path: "+path,e); }
     }
 }

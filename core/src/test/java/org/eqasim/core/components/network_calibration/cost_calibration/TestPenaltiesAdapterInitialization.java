@@ -17,35 +17,10 @@ import static org.mockito.Mockito.*;
 
 public class TestPenaltiesAdapterInitialization {
     @Test
-    public void explicitFixedCsvOverridesArePersistedForFutureAttributeOnlyRuns() throws Exception {
-        var csv = java.nio.file.Files.createTempFile("fixed-penalties", ".csv");
-        try {
-            java.nio.file.Files.writeString(csv, "linkCategory;isUrban;specialRegion;penalty\n2;true;0;0.2\n");
-            var config = new NetworkCalibrationConfigGroup();
-            config.setActivate(true);
-            config.setObjective("penalty");
-            var cost = config.getCostCalibrationConfigGroup();
-            cost.setPenaltiesFile(csv.toString());
-            var network = NetworkUtils.createNetwork();
-            var from = NetworkUtils.createAndAddNode(network, Id.createNodeId("a"), new Coord(0, 0));
-            var to = NetworkUtils.createAndAddNode(network, Id.createNodeId("b"), new Coord(100, 0));
-            var link = NetworkUtils.createAndAddLink(network, Id.createLinkId("road"), from, to, 100, 10, 1000, 1);
-            link.setAllowedModes(java.util.Set.of("car"));
-            link.getAttributes().putAttribute("osm:way:highway", "primary");
-            link.getAttributes().putAttribute("municipalityType", "urban");
-            link.getAttributes().putAttribute("penalty", 0.1);
-            var categorizer = new LinkCategorizer(network, config);
-            var adapter = new PenaltiesAdapter(network,
-                    () -> { throw new AssertionError("No counts required"); },
-                    () -> { throw new AssertionError("No flow data required"); },
-                    config, cost, mock(OutputDirectoryHierarchy.class), new EqasimConfigGroup(), categorizer,
-                    new PenaltyKeyManager(config, cost, network, categorizer), new PenaltyManager(config, cost));
-            assertEquals(2, adapter.computePenalty(link), 1e-12);
-            adapter.notifyIterationEnds(new org.matsim.core.controler.events.IterationEndsEvent(null, 0, true));
-            assertEquals(0.2, (double) link.getAttributes().getAttribute("penalty"), 0);
-        } finally {
-            java.nio.file.Files.deleteIfExists(csv);
-        }
+    public void oldCsvAndRegionListOptionsAreNotExposed() {
+        var config = new CostCalibrationConfigGroup();
+        org.junit.Assert.assertFalse(config.getParams().containsKey("penaltiesFile"));
+        org.junit.Assert.assertFalse(config.getParams().containsKey("specialRegionPath"));
     }
 
     @Test
@@ -53,7 +28,6 @@ public class TestPenaltiesAdapterInitialization {
         var config = new NetworkCalibrationConfigGroup();
         config.setActivate(true);
         config.setObjective("penalty");
-        config.getCostCalibrationConfigGroup().setSpecialRegionPath("missing-regions.geojson");
         config.getCostCalibrationConfigGroup().setRampFactor(2);
         config.getCostCalibrationConfigGroup().setTrunkFactor(3);
         var network = NetworkUtils.createNetwork();
@@ -90,13 +64,12 @@ public class TestPenaltiesAdapterInitialization {
     }
 
     @Test
-    public void explicitResetIgnoresNetworkAndCsvInitialPenalties() {
+    public void explicitResetIgnoresNetworkInitialPenalties() {
         NetworkCalibrationConfigGroup config = new NetworkCalibrationConfigGroup();
         config.setActivate(true);
         config.setCalibrate(true);
         CostCalibrationConfigGroup costConfig = config.getCostCalibrationConfigGroup();
         config.setObjective("penalty");
-        costConfig.setPenaltiesFile("missing-initial-penalties.csv");
         costConfig.setResetPenaltiesToZeros(true);
 
         Network network = NetworkUtils.createNetwork();
