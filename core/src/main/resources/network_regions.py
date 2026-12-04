@@ -13,13 +13,15 @@ if operation=='read':
     rows=[]
     for _,row in frame.iterrows():
         fields={'name'}|{road+suffix for road in ('motorway','primary','secondary','tertiary','residential') for suffix in ('','_min','_max')}
-        values={k:(None if pd.isna(v) else v.item() if hasattr(v,'item') else v) for k,v in row.items() if k in fields}
+        values={k:(None if pd.isna(v) else v.item() if hasattr(v,'item') else v) for k,v in row.items() if k in fields or k.startswith('v2_')}
         geometry=row[frame.geometry.name]
         values['wkb']=None if geometry is None or geometry.is_empty else geometry.wkb_hex
         rows.append(values)
     print(json.dumps(rows,allow_nan=False))
 else:
     updates=json.load(sys.stdin)
+    # The prefix is reserved for the selected model, so a V1 export cannot retain stale V2 coefficients.
+    frame=frame.drop(columns=[column for column in frame.columns if column.startswith('v2_')])
     if 'global' not in set(frame['name']):
         crs,geometry_column=frame.crs,frame.geometry.name
         frame=pd.concat([frame,gpd.GeoDataFrame([{'name':'global',geometry_column:None}],geometry=geometry_column,crs=crs)],ignore_index=True)

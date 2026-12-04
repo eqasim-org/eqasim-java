@@ -132,3 +132,102 @@ Freespeed calibration keeps its five-iteration update interval starting at 30.
 Its default `keepFrozenFromIteration` is now 120: a group that is frozen from
 that iteration onward remains frozen permanently. This threshold does not
 force every group to stop updating, and scheduled trip routing continues.
+
+## Alternative penalty model (V2)
+
+`costCalibration.version` selects `v1` (default, the existing independent group
+controller) or `v2` (feature-based feedback). Only the selected implementation is
+constructed. Both use the same activation, update schedule, link-type multipliers
+and freespeed-calibration suppression mechanism.
+
+```xml
+<parameterset type="costCalibration">
+  <param name="version" value="v2"/>
+  <!-- Optional: named polygons, initial factors and region/road bounds. -->
+  <param name="regionsFile" value="penalty_regions.gpkg"/>
+  <parameterset type="penaltyCalibrationV2">
+    <param name="regularization" value="0.05"/>
+    <param name="regionalRegularization" value="0.5"/>
+    <param name="smoothing" value="0.3"/>
+    <param name="noImprovementPatience" value="3"/>
+  </parameterset>
+</parameterset>
+```
+
+The nested parameter set is optional; its defaults apply when omitted. V2 uses:
+
+```
+factor(link) = clip(roadCoefficient[road]
+                    + cityCenterCoefficient * city_center_score / 3
+                    + regionRoadOffset[region,road], regionRoadMin, regionRoadMax)
+addedRoutingCost(link) = length / currentFreespeed * factor(link)
+```
+
+The global region has zero regional offsets, anchoring the model. There are five
+shared road coefficients, one shared city-centre coefficient and five offsets per
+special region (one per road category). Thus a region's primary-road penalty can
+increase while its secondary/residential penalties decrease. The city-centre
+coefficient is shared across all categories and regions; no urban/rural feature
+is included. `city_center_score` is an ordinal link attribute: 0 outside
+centres, 1 small centres, 2 larger centres, 3 the centres of major cities. A
+coefficient of 0.12 adds factor 0.04 at score 1 and 0.12 at score 3. City-centre
+and region-by-road coefficients can have either sign; resulting link factors are bounded and
+nonnegative. V2 raises negative lower bounds to zero and rejects negative upper
+bounds, negative input penalties and negative link-type multipliers. Numeric
+attributes or numeric strings representing integers 0–3 are accepted. Missing
+scores use 0 with one summary warning; invalid scores fail with the link ID.
+Scenario cleanup preserves the attribute.
+
+At initialization, V2 projects table/network initial factors onto this shared
+feature model. Consequently initial per-link factors can change when the inputs
+cannot be represented by the model. `resetPenaltiesToZeros=true` ignores both
+sources and saved coefficients, starting from zero before applying the bounds.
+Sparse region/road groups retain the existing count-threshold fallback to global.
+
+Each normal iteration supplies station-level simulated flows in the same units
+and sample scaling as V1. An exponential moving average is updated at every
+iteration through `endIteration`, including warmup iterations. At scheduled
+updates the controller fits a joint coefficient correction to the bounded error
+`tanh(log((smoothedFlow + epsilon)/(observedCount + epsilon))/h)`, using the
+existing `robustErrorEpsilon` and `robustErrorThreshold`. Observation weights are
+normalized before the small ridge solve. Shared road coefficients are anchored
+to initialization; centrality and regional offsets shrink towards zero. This is
+feedback on station errors, not an estimated gradient of the traffic simulator.
+It does not add routing, alternate-path generation or extra simulation runs.
+
+Updates use the existing decaying learning-rate parameters and cap changes in
+the unbounded link factor by `maximumPenaltyUpdate` over all regions, roads and
+scores. Saturated stations do not push coefficients further into their bound.
+After three scheduled evaluations without improvement by default, the best
+evaluated coefficient vector is restored and the gain is halved; that explicit
+rollback can exceed the normal update cap. The comparison uses smoothed,
+weighted log-cosh count loss plus parameter regularization. It is a stabilization
+heuristic: changes in demand, freespeeds and replanning can affect the comparison,
+so convergence and real-network accuracy must be evaluated empirically.
+
+Only link factors (floats) are read during routing; scores use bytes and feature
+rows are shared across links. Link freespeeds remain read at query time, so
+freespeed calibration continues to affect the penalty's travel-time scale.
+No features or polygons are queried by the router.
+
+Outputs include per-update and final `penalty_v2_coefficients.csv` and
+`penalty_v2_stations.csv` files, with named roads/regions and station errors.
+Coefficients describe the next iteration's model; errors describe flows already
+observed. Individual base factors are persisted as `penalty` link attributes at
+the end of the final iteration before MATSim's network writer. Fixed operation
+without a table replays those factors exactly, needs no counts or centre scores,
+and applies ramp/trunk multipliers once. The same attributes can also be replayed
+with V1.
+
+The final region table contains mean applied base factors by region/road for
+analysis. Its reserved `v2_*` numeric columns preserve the actual model:
+`v2_road_<road>` and `v2_city_center` in `global`, `v2_region_offset_<road>` in special
+regions, and `v2_fallback_<road>` flags. Supplying this exported table to V2
+restores its coefficients and, in fixed mode, the exact sparse-group fallback
+including global bounds. In calibration mode fallbacks are recomputed from the
+current counts. Metadata must be complete when `v2_city_center` is present.
+V1 exports remove reserved V2 metadata to prevent replaying stale coefficients.
+Older V2 tables with only `v2_region_offset` remain readable: the shared offset
+initializes all five road offsets in that region. New exports always use per-road
+columns. A partially populated per-road model is rejected rather than mixed with
+the old shared offset.

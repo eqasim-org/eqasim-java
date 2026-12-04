@@ -28,7 +28,7 @@ import java.util.OptionalDouble;
  * Penalties are used to adjust routing costs for calibration purposes.
  * Supports advanced features like convergence detection and adaptive learning rates.
  */
-public class PenaltiesAdapter implements IterationStartsListener, IterationEndsListener, ShutdownListener {
+public class PenaltiesAdapter implements LinkPenaltyCalibration {
     private static final Logger logger = LogManager.getLogger(PenaltiesAdapter.class);
 
     private final CostCalibrationConfigGroup regionalConfig;

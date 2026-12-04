@@ -147,6 +147,7 @@ public class TestScenarioAttributeCleaner {
         link.getAttributes().putAttribute("osm:way:name", "Main street");
         link.getAttributes().putAttribute("municipalityType", "urban");
         link.getAttributes().putAttribute("penalty", 0.2);
+        link.getAttributes().putAttribute("city_center_score", 3);
         link.getAttributes().putAttribute("speedFactor", 0.9);
         link.getAttributes().putAttribute("traffic_light", true);
         link.getAttributes().putAttribute("toll", 2.0);
@@ -177,6 +178,7 @@ public class TestScenarioAttributeCleaner {
         assertEquals("Main street", link.getAttributes().getAttribute("osm:way:name"));
         assertEquals("urban", link.getAttributes().getAttribute("municipalityType"));
         assertEquals(0.2, (Double) link.getAttributes().getAttribute("penalty"), 0.0);
+        assertEquals(3, link.getAttributes().getAttribute("city_center_score"));
         assertEquals(0.9, (Double) link.getAttributes().getAttribute("speedFactor"), 0.0);
         assertEquals(true, link.getAttributes().getAttribute("traffic_light"));
         assertEquals(2.0, (Double) link.getAttributes().getAttribute("toll"), 0.0);

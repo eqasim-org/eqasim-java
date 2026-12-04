@@ -147,6 +147,9 @@ public class TestNetworkCalibrationConfigGroup {
         calibration.setCountsFile("counts.csv");
 
         CostCalibrationConfigGroup cost = calibration.getCostCalibrationConfigGroup();
+        cost.setVersion("v2");
+        cost.getFeatureConfig().setRegularization(.08);
+        cost.getFeatureConfig().setSmoothing(.4);
         cost.setUpdateInterval(3);
         cost.setUpdateIntervalIncreasePeriod(15);
         cost.setMaximumPenaltyUpdate(0.04);
@@ -183,6 +186,9 @@ public class TestNetworkCalibrationConfigGroup {
                     .forEach(child -> assertFalse(child.getParams().containsKey("activate")));
             assertEquals(List.of("penalty", "agent"), loaded.getModulesToBeCalibratedAsList());
             assertEquals(3, loaded.getCostCalibrationConfigGroup().getUpdateInterval());
+            assertEquals("v2", loaded.getCostCalibrationConfigGroup().getVersion());
+            assertEquals(.08, loaded.getCostCalibrationConfigGroup().getFeatureConfig().getRegularization(), 0);
+            assertEquals(.4, loaded.getCostCalibrationConfigGroup().getFeatureConfig().getSmoothing(), 0);
             assertEquals(15, loaded.getCostCalibrationConfigGroup().getUpdateIntervalIncreasePeriod());
             assertEquals(0.04, loaded.getCostCalibrationConfigGroup().getMaximumPenaltyUpdate(), 1.0e-12);
             assertEquals(7, loaded.getFreeSpeedCalibrationConfigGroup().getUpdateInterval());
@@ -205,6 +211,13 @@ public class TestNetworkCalibrationConfigGroup {
         assertFalse(config.isCrossBorderCalibrationEnabled());
         assertEquals(0.05, config.getFlowUnderEstimationThreshold(), 1.0e-12);
         assertEquals(0.05, config.getFlowOverEstimationThreshold(), 1.0e-12);
+    }
+
+    @Test public void penaltyVersionDefaultsToV1AndRejectsTypos() {
+        var config = new CostCalibrationConfigGroup();
+        assertEquals("v1", config.getVersion());
+        org.junit.Assert.assertThrows(IllegalArgumentException.class, () -> config.setVersion("V2"));
+        org.junit.Assert.assertThrows(IllegalArgumentException.class, () -> config.setVersion("v3"));
     }
 
 }

@@ -5,7 +5,7 @@ import org.apache.logging.log4j.Logger;
 import org.eqasim.core.components.network_calibration.LinkCategorizer;
 import org.eqasim.core.components.network_calibration.NetworkCalibrationConfigGroup;
 import org.eqasim.core.components.network_calibration.NetworkCalibrationUtils;
-import org.eqasim.core.components.network_calibration.cost_calibration.PenaltiesAdapter;
+import org.eqasim.core.components.network_calibration.cost_calibration.LinkPenaltyCalibration;
 import org.matsim.api.core.v01.IdMap;
 import org.matsim.api.core.v01.network.Link;
 import org.matsim.api.core.v01.network.Network;
@@ -36,7 +36,7 @@ public class FreespeedAdapter implements IterationEndsListener, IterationStartsL
     private final boolean isCalibrating;
     private final boolean hasFactorsFile;
     private final boolean useLinkAttributes;
-    private final PenaltiesAdapter penaltiesAdapter;
+    private final LinkPenaltyCalibration penaltiesAdapter;
     private final TripsHandler tripsHandler;
 
     public FreespeedAdapter(Network network,
@@ -45,7 +45,7 @@ public class FreespeedAdapter implements IterationEndsListener, IterationStartsL
                             OutputDirectoryHierarchy outputHierarchy,
                             LinkCategorizer categorizer,
                             FreespeedFactorManager factorManager,
-                            PenaltiesAdapter penaltiesAdapter,
+                            LinkPenaltyCalibration penaltiesAdapter,
                             TripsHandler tripsHandler
                             ) {
         this.network = network;
@@ -84,7 +84,7 @@ public class FreespeedAdapter implements IterationEndsListener, IterationStartsL
                         if(value!=null) initialFactors.put(new FreespeedCalibrationKey(c,region),value);
                     }
                 }
-                if(freespeedConfig.getResetFactorsToOne()) initialFactors.replaceAll((key,value)->1.0);
+                if(freespeedConfig.getResetFactorsToOne()) initialFactors.replaceAll((key,v)->1.0);
                 factorManager.loadFactors(initialFactors);
             }
             applyFactors();

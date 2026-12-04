@@ -193,7 +193,10 @@ public class NetworkCalibrationConfigGroup extends ReflectiveConfigGroup {
         regionCoordinateSystem = config.global().getCoordinateSystem();
         if (!countsFile.isBlank()) {
             URL url = ConfigGroup.getInputFileURL(config.getContext(), countsFile);
-            if (url != null) countsFile = url.getPath();
+            if (url != null) {
+                try { countsFile = java.nio.file.Path.of(url.toURI()).toString(); }
+                catch (java.net.URISyntaxException e) { throw new IllegalArgumentException("Invalid countsFile", e); }
+            }
         }
         getCostCalibrationConfigGroup().applyContext(config);
         getFreeSpeedCalibrationConfigGroup().applyContext(config);

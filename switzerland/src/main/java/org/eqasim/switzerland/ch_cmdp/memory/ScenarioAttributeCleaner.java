@@ -55,7 +55,7 @@ public final class ScenarioAttributeCleaner {
             "routingMode", "enterVehicleTime", "vehicleId", "accessId", "currentSegmentType");
     // LinkCategorizer, IntersectionGroups, delay models, tolls and MATSim routing.
     private static final Set<String> LINK = Set.of(
-            "osm:way:highway", "osm:way:name", "municipalityType", "speedFactor", "penalty",
+            "osm:way:highway", "osm:way:name", "municipalityType", "speedFactor", "penalty", "city_center_score",
             "traffic_light", "toll", "ch_border_crossing", "crossingPenalty", "disallowedNextLinks", "allowed_speed");
     private static final Set<String> STOP = Set.of("accessTime", "egressTime");
     private static final Set<String> VEHICLE = Set.of("initialLinkId");

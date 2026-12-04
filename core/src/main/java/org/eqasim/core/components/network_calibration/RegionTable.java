@@ -29,6 +29,8 @@ public final class RegionTable {
     public boolean hasFile() { return !file.isBlank(); }
     public String extension() { return file.toLowerCase().endsWith("gpkg") ? ".gpkg" : ".parquet"; }
     public Double initial(String region,int category) { return number(region,road(category),null); }
+    /** Optional finite numeric metadata used to round-trip feature-model coefficients. */
+    public Double metadata(String region, String field) { return number(region, field, null); }
     public double minimum(String region,int category,boolean speed) { return number(region,road(category)+"_min",number(GLOBAL,road(category)+"_min",speed?0.5:0.0)); }
     public double maximum(String region,int category,boolean speed) { return number(region,road(category)+"_max",number(GLOBAL,road(category)+"_max",speed?1.3:0.25)); }
     private Double number(String region,String field,Double fallback) {
@@ -81,11 +83,16 @@ public final class RegionTable {
         } catch(IOException|org.locationtech.jts.io.ParseException e) { throw new IllegalArgumentException("Cannot read region table "+file,e); }
     }
     public void write(String output,java.util.function.ToDoubleBiFunction<String,Integer> values,boolean speed) {
+        write(output, values, speed, Map.of());
+    }
+    public void write(String output,java.util.function.ToDoubleBiFunction<String,Integer> values,boolean speed,
+                      Map<String,Map<String,Double>> metadata) {
         if(!hasFile()) return;
         Map<String,Map<String,Double>> updates=new LinkedHashMap<>();
         for(String name:names()) {
             Map<String,Double> row=new LinkedHashMap<>();
             for(int c=1;c<=5;c++) { row.put(road(c),values.applyAsDouble(name,c)); row.put(road(c)+"_min",minimum(name,c,speed)); row.put(road(c)+"_max",maximum(name,c,speed)); }
+            row.putAll(metadata.getOrDefault(name, Map.of()));
             updates.put(name,row);
         }
         try { run("write",output,JSON.writeValueAsBytes(updates)); }

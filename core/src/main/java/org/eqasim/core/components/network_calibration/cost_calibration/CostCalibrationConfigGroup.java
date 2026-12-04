@@ -6,6 +6,7 @@ import org.matsim.core.config.ReflectiveConfigGroup;
 
 import java.net.URL;
 import java.util.Map;
+import org.eqasim.core.components.network_calibration.penaltyCalibrationV2.FeaturePenaltyConfigGroup;
 
 public class CostCalibrationConfigGroup extends ReflectiveConfigGroup {
     public static final String GROUP_NAME = "costCalibration";
@@ -32,6 +33,7 @@ public class CostCalibrationConfigGroup extends ReflectiveConfigGroup {
     private static final String RESET_PENALTIES_TO_ZEROS = "resetPenaltiesToZeros";
 
     private int updateInterval = 3;
+    private String version = "v1";
     private int updateIntervalIncreasePeriod = 30;
     private int warmupIterations = 10;
     private int endIteration = 120;
@@ -56,6 +58,28 @@ public class CostCalibrationConfigGroup extends ReflectiveConfigGroup {
         super(GROUP_NAME);
     }
 
+    @StringGetter("version") public String getVersion() { return version; }
+    @StringSetter("version") public void setVersion(String value) {
+        if (!"v1".equals(value) && !"v2".equals(value)) {
+            throw new IllegalArgumentException("costCalibration.version must be v1 or v2: " + value);
+        }
+        version = value;
+    }
+
+    @Override
+    public ConfigGroup createParameterSet(String type) {
+        if (FeaturePenaltyConfigGroup.GROUP_NAME.equals(type)) return new FeaturePenaltyConfigGroup();
+        throw new IllegalArgumentException("Unknown costCalibration parameter set: " + type);
+    }
+
+    public FeaturePenaltyConfigGroup getFeatureConfig() {
+        var existing = getParameterSets(FeaturePenaltyConfigGroup.GROUP_NAME);
+        if (!existing.isEmpty()) return (FeaturePenaltyConfigGroup) existing.iterator().next();
+        var settings = new FeaturePenaltyConfigGroup();
+        addParameterSet(settings);
+        return settings;
+    }
+
 
     private String regionsFile = "";
     private String regionIoPython = "python";
@@ -72,6 +96,7 @@ public class CostCalibrationConfigGroup extends ReflectiveConfigGroup {
     @Override
     public Map<String, String> getComments() {
         Map<String, String> comments = super.getComments();
+        comments.put("version", "Penalty implementation: v1 independent group factors (default), or v2 shared road, city-centre and regional effects");
         comments.put(UPDATE_INTERVAL, "Initial interval between penalty updates (default: 3)");
         comments.put(UPDATE_INTERVAL_INCREASE_PERIOD, "Iterations per schedule block, starting at warmupIterations. Each block increases the update interval by one and starts with an update; zero keeps a constant interval (default: 30)");
         comments.put(WARMUP_ITERATIONS, "Iterations before the first penalty update (default: 10)");
