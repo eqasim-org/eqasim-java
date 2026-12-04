@@ -9,7 +9,7 @@ import java.util.List;
 import java.util.Map;
 import org.eqasim.core.components.network_calibration.RegionTable;
 
-/** Human-readable model companion; geometry and bounds remain in the spatial table. */
+/** JSON model payload embedded alongside the geometry table; explicit legacy JSON inputs remain readable. */
 public record PenaltyModelFile(int schemaVersion, String purpose, Map<String, Double> roadCoefficients,
         double cityCenterCoefficient, Map<String, Map<String, Double>> regionalCorrections,
         Map<String, List<String>> globalFallbacks) {
@@ -20,14 +20,22 @@ public record PenaltyModelFile(int schemaVersion, String purpose, Map<String, Do
         return path.resolveSibling(name.substring(0, name.lastIndexOf('.')) + ".v2.json");
     }
     public static PenaltyModelFile read(Path path) {
+        try { return parse(java.nio.file.Files.readString(path)); }
+        catch (IOException e) { throw new UncheckedIOException("Cannot read V2 coefficients: " + path, e); }
+    }
+    public static PenaltyModelFile parse(String json) {
         try {
-            var model = JSON.readValue(path.toFile(), PenaltyModelFile.class);
+            var model = JSON.readValue(json, PenaltyModelFile.class);
             if (model.schemaVersion != 1 || !List.of("calibration-model", "fallback-model").contains(model.purpose)
                     || model.roadCoefficients == null || model.regionalCorrections == null || model.globalFallbacks == null
-                    || !Double.isFinite(model.cityCenterCoefficient)) throw new IllegalArgumentException("Invalid V2 model: " + path);
+                    || !Double.isFinite(model.cityCenterCoefficient)) throw new IllegalArgumentException("Invalid embedded V2 model");
             model.metadata(); // Validate numeric values and road labels, including unused entries.
             return model;
-        } catch (IOException e) { throw new UncheckedIOException("Cannot read V2 coefficients: " + path, e); }
+        } catch (IOException e) { throw new UncheckedIOException("Cannot read embedded V2 coefficients", e); }
+    }
+    public String toJson() {
+        try { return JSON.writerWithDefaultPrettyPrinter().writeValueAsString(this); }
+        catch (IOException e) { throw new UncheckedIOException(e); }
     }
     public void write(Path path) {
         try { JSON.writerWithDefaultPrettyPrinter().writeValue(path.toFile(), this); }

@@ -121,14 +121,14 @@ public final class FeaturePenaltiesAdapter implements LinkPenaltyCalibration {
     }
 
     private Map<String, Map<String, Double>> loadSavedMetadata() {
-        Path path = !settings.getCoefficientsFile().isBlank() ? Path.of(settings.getCoefficientsFile())
-                : config.getRegionsFile().isBlank() ? null : PenaltyModelFile.companion(config.getRegionsFile());
-        if (path == null || settings.getCoefficientsFile().isBlank() && !Files.exists(path)) return Map.of();
-        var file = PenaltyModelFile.read(path);
+        var embedded = config.getRegions().embeddedModel();
+        if (settings.getCoefficientsFile().isBlank() && embedded == null) return Map.of();
+        var file = settings.getCoefficientsFile().isBlank() ? PenaltyModelFile.parse(embedded)
+                : PenaltyModelFile.read(Path.of(settings.getCoefficientsFile()));
         if (calibrating && file.purpose().equals("fallback-model")) return Map.of();
         if (!config.getRegions().names().containsAll(file.regionalCorrections().keySet())
                 || !config.getRegions().names().containsAll(file.globalFallbacks().keySet()))
-            throw new IllegalArgumentException("V2 JSON contains regions absent from regionsFile: " + path);
+            throw new IllegalArgumentException("V2 model contains regions absent from regionsFile");
         return file.metadata();
     }
 
@@ -383,12 +383,12 @@ public final class FeaturePenaltiesAdapter implements LinkPenaltyCalibration {
                         PenaltyGroupKey effective = effectiveKey(key);
                         return stats == null ? bounded(createGroup(effective),
                                 model.predict(model.features(road, effective.getRegionName(), 0))) : stats[0] / stats[1];
-                    }, false);
+                    }, false, Map.of(), createModelFile().toJson());
         }
-        writeModelFile();
+        else createModelFile().write(Path.of(output.getOutputFilename("final_penalty_v2_model.json")));
     }
 
-    private void writeModelFile() {
+    private PenaltyModelFile createModelFile() {
         Map<String, Double> roads = new LinkedHashMap<>();
         Map<String, Map<String, Double>> regions = new LinkedHashMap<>();
         Map<String, List<String>> fallbacks = new LinkedHashMap<>();
@@ -405,10 +405,8 @@ public final class FeaturePenaltiesAdapter implements LinkPenaltyCalibration {
             regions.put(region, corrections);
             if (!global.isEmpty()) fallbacks.put(region, global);
         });
-        Path destination = config.getRegions().hasFile() ? PenaltyModelFile.companion(output.getOutputFilename(
-                "final_penalty_regions" + config.getRegions().extension())) : Path.of(output.getOutputFilename("final_penalty_v2_model.json"));
-        new PenaltyModelFile(1, networkOverrides ? "fallback-model" : "calibration-model", roads,
-                rows.get("global").get("v2_city_center"), regions, fallbacks).write(destination);
+        return new PenaltyModelFile(1, networkOverrides ? "fallback-model" : "calibration-model", roads,
+                rows.get("global").get("v2_city_center"), regions, fallbacks);
     }
 
     private Map<String, Map<String, Double>> modelMetadata() {

@@ -39,7 +39,12 @@ public class TestFeaturePenaltyRegions {
                     values['v2_region_offset_'+road]=[{'primary':.07,'secondary':.03,'residential':-.02}.get(road,0),None]
                 g=gpd.GeoDataFrame(values,geometry=[box(-10,-10,110,10),None],crs='EPSG:2056')
                 if sys.argv[1].endswith('.gpkg'): g.to_file(sys.argv[1],layer='regions',driver='GPKG',index=False)
-                else: g.to_parquet(sys.argv[1],index=False)
+                else:
+                    import pyarrow.parquet as pq
+                    g.to_parquet(sys.argv[1],index=False)
+                    t=pq.read_table(sys.argv[1]); metadata=dict(t.schema.metadata)
+                    metadata[b'custom:source']=b'preserved'
+                    pq.write_table(t.replace_schema_metadata(metadata),sys.argv[1])
                 """);
         for (String extension : List.of(".gpkg", ".parquet")) {
             Path source = temporary.getRoot().toPath().resolve("input" + extension);
@@ -74,7 +79,29 @@ public class TestFeaturePenaltyRegions {
             adapter.notifyShutdown(new ShutdownEvent(null, false, 1, null));
             Path exported = temporary.getRoot().toPath().resolve("final_penalty_regions" + extension);
             var table = RegionTable.load(exported.toString(), python, "EPSG:2056", network, false);
-            var json = PenaltyModelFile.read(PenaltyModelFile.companion(exported.toString()));
+            Path inspect = temporary.getRoot().toPath().resolve("inspect_model.py");
+            Files.writeString(inspect, """
+                    import sys,json,sqlite3
+                    if sys.argv[1].endswith('.gpkg'):
+                        with sqlite3.connect(sys.argv[1]) as db:
+                            row=db.execute("SELECT id,mime_type,metadata FROM gpkg_metadata WHERE md_standard_uri='https://eqasim.org/network-parameters/penalty-model/v1'").fetchone()
+                            assert row[1]=='application/json'
+                            assert db.execute("SELECT 1 FROM gpkg_metadata_reference WHERE md_file_id=? AND reference_scope='geopackage'",(row[0],)).fetchone()
+                            names=[r[1] for r in db.execute("PRAGMA table_info(regions)")]
+                            payload=row[2]
+                    else:
+                        import pyarrow.parquet as pq
+                        metadata=pq.read_metadata(sys.argv[1]).metadata
+                        assert metadata[b'custom:source']==b'preserved'
+                        assert b'geo' in metadata
+                        payload=metadata[b'eqasim:penaltyModel']
+                        names=pq.read_schema(sys.argv[1]).names
+                    assert not any(n.startswith('v2_') for n in names)
+                    assert json.loads(payload)['cityCenterCoefficient']==.12
+                    """);
+            assertEquals(0, new ProcessBuilder(python, inspect.toString(), exported.toString()).inheritIO().start().waitFor());
+            var json = PenaltyModelFile.parse(table.embeddedModel());
+            assertFalse(Files.exists(PenaltyModelFile.companion(exported.toString())));
             assertEquals(.12, json.cityCenterCoefficient(), 0);
             assertTrue(json.globalFallbacks().get("city").contains("primary"));
             assertEquals(.07, json.regionalCorrections().get("city").get("primary"), 0);
@@ -96,7 +123,9 @@ public class TestFeaturePenaltyRegions {
             assertEquals(0, reset.computePenalty(center), 0);
             Path v1 = temporary.getRoot().toPath().resolve("v1" + extension);
             table.write(v1.toString(), (region, road) -> .01, false);
-            assertNull(RegionTable.load(v1.toString(), python, "EPSG:2056", network, false).metadata("global", "v2_city_center"));
+            var v1Table = RegionTable.load(v1.toString(), python, "EPSG:2056", network, false);
+            assertNull(v1Table.metadata("global", "v2_city_center"));
+            assertNull(v1Table.embeddedModel());
             cost.setResetPenaltiesToZeros(false);
             cost.setRegionsFile(v1.toString());
             categorizer = new LinkCategorizer(network, config);

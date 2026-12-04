@@ -226,13 +226,30 @@ The geometry table is the common human-editable input for both versions: name,
 geometry, five region/road factors and their bounds. V2 outputs mean applied
 factors there for analysis, without adding coefficient columns.
 
-V2 coefficients live in a separate readable JSON file. For `regions.gpkg` or
-`regions.parquet`, the automatically discovered companion is `regions.v2.json`.
-Outputs are `final_penalty_regions.*` and `final_penalty_regions.v2.json`.
-Without a geometry table, calibration writes `final_penalty_v2_model.json`.
-An optional `coefficientsFile` in the nested `penaltyCalibrationV2` parameter set
-selects another JSON path, relative to the MATSim config. Regional model entries
-require matching names in `regionsFile`.
+V2 coefficients are JSON metadata **inside the same file**. Only `regionsFile`
+is needed, and export produces `final_penalty_regions.gpkg` or `.parquet`, with
+geometry, factors, bounds and the model together. No JSON sidecar is generated
+or automatically loaded.
+
+GeoPackage stores the JSON in the standard `gpkg_metadata` extension, with
+`mime_type=application/json`, `md_standard_uri=https://eqasim.org/network-parameters/penalty-model/v1`
+and a package-wide entry in `gpkg_metadata_reference`. GeoParquet stores UTF-8
+JSON in the footer's key/value metadata under `eqasim:penaltyModel`, retaining
+the standard GeoParquet geometry metadata and other source footer keys. These
+entries do not add columns to the visible region table. GIS tools that rewrite
+files may discard custom metadata; if it is absent, V2 initializes from factors.
+
+For inspection/editing with Python, use `sqlite3` to select `metadata` from
+`gpkg_metadata` by the URI above, or
+`pyarrow.parquet.read_metadata(path).metadata[b'eqasim:penaltyModel']` for Parquet.
+
+An explicit legacy `coefficientsFile` (nested `penaltyCalibrationV2`, relative to
+config) remains supported and takes precedence over embedded JSON. Without any
+geometry table, calibration can still export a single standalone
+`final_penalty_v2_model.json` for its global model. Regional model entries require
+matching names in `regionsFile`.
+To migrate an existing sidecar, set `coefficientsFile` to that JSON for one run;
+then use the exported region file and clear the explicit setting.
 
 The JSON structure is:
 
@@ -259,7 +276,7 @@ Unless `resetPenaltiesToZeros=true`, source priorities are:
 
 | Operation | Priority |
 |---|---|
-| Calibration | JSON model, legacy embedded model, region factors, network penalties, zero |
+| Calibration | Embedded JSON model (or explicit legacy JSON), legacy coefficient columns, region factors, network penalties, zero |
 | Fixed replay | Each present link penalty (including zero), JSON/legacy model, region factors, zero |
 
 Fixed replay preserves stored link values without clamping; bounds constrain
@@ -275,6 +292,6 @@ fallback predictions, not authoritative individual link values. Calibration skip
 such a model and initializes from region/network values. Pure network replay
 exports no inferred or stale model. `output_network` is the exact restart source.
 
-Old embedded `v2_*` columns remain readable when no JSON companion is present;
+Old embedded `v2_*` columns remain readable when no JSON model is present;
 new exports remove them. Earlier shared regional offsets initialize all five
 corrections. Partially populated per-road metadata is rejected.

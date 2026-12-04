@@ -47,7 +47,7 @@ public final class FeaturePenaltyConfigGroup extends ReflectiveConfigGroup {
 
     @Override public Map<String, String> getComments() {
         var comments = super.getComments();
-        comments.put("coefficientsFile", "Optional V2 JSON model, relative to config. Otherwise auto-load <regions basename>.v2.json when present.");
+        comments.put("coefficientsFile", "Optional explicit legacy JSON input, relative to config. Normally use the model embedded in regionsFile.");
         comments.put("regularization", "Ridge strength for shared road and city-centre effects (default: 0.05)");
         comments.put("regionalRegularization", "Ridge strength shrinking region-by-road corrections towards zero (default: 0.5)");
         comments.put("smoothing", "Weight of the latest simulated count in the per-iteration moving average (default: 0.3)");

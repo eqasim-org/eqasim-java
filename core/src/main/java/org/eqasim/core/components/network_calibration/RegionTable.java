@@ -18,6 +18,8 @@ public final class RegionTable {
     public static final List<String> ROADS = List.of("motorway", "primary", "secondary", "tertiary", "residential");
     private final Map<String, Map<String,Object>> rows = new LinkedHashMap<>();
     private String file = "", python = "python";
+    private String embeddedModel;
+    public String embeddedModel() { return embeddedModel; }
     private Map<Id<Link>,String> classified = new HashMap<>();
     private static final ObjectMapper JSON = new ObjectMapper();
 
@@ -45,7 +47,9 @@ public final class RegionTable {
         if(!file.toLowerCase().matches(".*\\.(gpkg|parquet|geoparquet)$")) throw new IllegalArgumentException("regionsFile must be one GeoPackage or GeoParquet table");
         table.file=file;table.python=python;
         try {
-            List<Map<String,Object>> source=JSON.readValue(table.run("read",crs,null),new TypeReference<>(){});
+            var document = JSON.readTree(table.run("read",crs,null));
+            table.embeddedModel = document.hasNonNull("model") ? document.get("model").asText() : null;
+            List<Map<String,Object>> source=JSON.convertValue(document.get("rows"),new TypeReference<>(){});
             Set<String> seen=new HashSet<>();
             STRtree index=new STRtree();
             for(Map<String,Object> row:source) {
@@ -87,6 +91,10 @@ public final class RegionTable {
     }
     public void write(String output,java.util.function.ToDoubleBiFunction<String,Integer> values,boolean speed,
                       Map<String,Map<String,Double>> metadata) {
+        write(output, values, speed, metadata, null);
+    }
+    public void write(String output,java.util.function.ToDoubleBiFunction<String,Integer> values,boolean speed,
+                      Map<String,Map<String,Double>> metadata, String model) {
         if(!hasFile()) return;
         Map<String,Map<String,Double>> updates=new LinkedHashMap<>();
         for(String name:names()) {
@@ -95,7 +103,9 @@ public final class RegionTable {
             row.putAll(metadata.getOrDefault(name, Map.of()));
             updates.put(name,row);
         }
-        try { run("write",output,JSON.writeValueAsBytes(updates)); }
+        Map<String,Object> document = new LinkedHashMap<>();
+        document.put("rows", updates); document.put("model", model);
+        try { run("write",output,JSON.writeValueAsBytes(document)); }
         catch(IOException e) { throw new UncheckedIOException(e); }
     }
     private String run(String operation,String target,byte[] input) throws IOException {
