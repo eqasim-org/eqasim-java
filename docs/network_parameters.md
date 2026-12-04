@@ -178,9 +178,10 @@ attributes or numeric strings representing integers 0–3 are accepted. Missing
 scores use 0 with one summary warning; invalid scores fail with the link ID.
 Scenario cleanup preserves the attribute.
 
-At initialization, V2 projects table/network initial factors onto this shared
-feature model. Consequently initial per-link factors can change when the inputs
-cannot be represented by the model. `resetPenaltiesToZeros=true` ignores both
+When initialization requires fitting individual network values or incomplete
+region inputs, initial factors can change when the inputs cannot be represented
+by the shared model. Complete region factors are reproduced directly as described
+below. `resetPenaltiesToZeros=true` ignores both
 sources and saved coefficients, starting from zero before applying the bounds.
 Sparse region/road groups retain the existing count-threshold fallback to global.
 
@@ -219,15 +220,61 @@ without a table replays those factors exactly, needs no counts or centre scores,
 and applies ramp/trunk multipliers once. The same attributes can also be replayed
 with V1.
 
-The final region table contains mean applied base factors by region/road for
-analysis. Its reserved `v2_*` numeric columns preserve the actual model:
-`v2_road_<road>` and `v2_city_center` in `global`, `v2_region_offset_<road>` in special
-regions, and `v2_fallback_<road>` flags. Supplying this exported table to V2
-restores its coefficients and, in fixed mode, the exact sparse-group fallback
-including global bounds. In calibration mode fallbacks are recomputed from the
-current counts. Metadata must be complete when `v2_city_center` is present.
-V1 exports remove reserved V2 metadata to prevent replaying stale coefficients.
-Older V2 tables with only `v2_region_offset` remain readable: the shared offset
-initializes all five road offsets in that region. New exports always use per-road
-columns. A partially populated per-road model is rejected rather than mixed with
-the old shared offset.
+## Simple files and source priorities
+
+The geometry table is the common human-editable input for both versions: name,
+geometry, five region/road factors and their bounds. V2 outputs mean applied
+factors there for analysis, without adding coefficient columns.
+
+V2 coefficients live in a separate readable JSON file. For `regions.gpkg` or
+`regions.parquet`, the automatically discovered companion is `regions.v2.json`.
+Outputs are `final_penalty_regions.*` and `final_penalty_regions.v2.json`.
+Without a geometry table, calibration writes `final_penalty_v2_model.json`.
+An optional `coefficientsFile` in the nested `penaltyCalibrationV2` parameter set
+selects another JSON path, relative to the MATSim config. Regional model entries
+require matching names in `regionsFile`.
+
+The JSON structure is:
+
+```json
+{
+  "schemaVersion": 1,
+  "purpose": "calibration-model",
+  "roadCoefficients": {
+    "motorway": 0.02, "primary": 0.1, "secondary": 0.08,
+    "tertiary": 0.05, "residential": 0.04
+  },
+  "cityCenterCoefficient": 0.06,
+  "regionalCorrections": {
+    "Geneva": {
+      "motorway": 0, "primary": 0.03, "secondary": -0.01,
+      "tertiary": 0, "residential": 0
+    }
+  },
+  "globalFallbacks": { "Geneva": ["residential"] }
+}
+```
+
+Unless `resetPenaltiesToZeros=true`, source priorities are:
+
+| Operation | Priority |
+|---|---|
+| Calibration | JSON model, legacy embedded model, region factors, network penalties, zero |
+| Fixed replay | Each present link penalty (including zero), JSON/legacy model, region factors, zero |
+
+Fixed replay preserves stored link values without clamping; bounds constrain
+modeled factors. Missing link values use the fallback model without updating its
+coefficients. Complete region factors initialize exactly: city-centre coefficient
+zero, shared road coefficients from global (or zero), regional corrections equal
+regional minus global factors. Incomplete region inputs use least-squares
+projection with network/zero fallback. Network-only calibration fits individual
+stored values; fixed network-only operation does not fit.
+
+Mixed fixed replay exports its model with `purpose=fallback-model`: it describes
+fallback predictions, not authoritative individual link values. Calibration skips
+such a model and initializes from region/network values. Pure network replay
+exports no inferred or stale model. `output_network` is the exact restart source.
+
+Old embedded `v2_*` columns remain readable when no JSON companion is present;
+new exports remove them. Earlier shared regional offsets initialize all five
+corrections. Partially populated per-road metadata is rejected.

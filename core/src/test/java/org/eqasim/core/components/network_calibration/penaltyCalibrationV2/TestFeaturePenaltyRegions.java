@@ -74,12 +74,15 @@ public class TestFeaturePenaltyRegions {
             adapter.notifyShutdown(new ShutdownEvent(null, false, 1, null));
             Path exported = temporary.getRoot().toPath().resolve("final_penalty_regions" + extension);
             var table = RegionTable.load(exported.toString(), python, "EPSG:2056", network, false);
-            assertEquals(.12, table.metadata("global", "v2_city_center"), 0);
-            assertEquals(1, table.metadata("city", "v2_fallback_primary"), 0);
-            assertEquals(.07, table.metadata("city", "v2_region_offset_primary"), 0);
-            assertEquals(.03, table.metadata("city", "v2_region_offset_secondary"), 0);
-            assertEquals(-.02, table.metadata("city", "v2_region_offset_residential"), 0);
+            var json = PenaltyModelFile.read(PenaltyModelFile.companion(exported.toString()));
+            assertEquals(.12, json.cityCenterCoefficient(), 0);
+            assertTrue(json.globalFallbacks().get("city").contains("primary"));
+            assertEquals(.07, json.regionalCorrections().get("city").get("primary"), 0);
+            assertEquals(.03, json.regionalCorrections().get("city").get("secondary"), 0);
+            assertEquals(-.02, json.regionalCorrections().get("city").get("residential"), 0);
+            assertNull(table.metadata("global", "v2_city_center"));
             assertNull(table.metadata("city", "v2_region_offset"));
+            network.getLinks().values().forEach(link -> link.getAttributes().removeAttribute("penalty"));
             cost.setRegionsFile(exported.toString());
             categorizer = new LinkCategorizer(network, config);
             var restored = new FeaturePenaltiesAdapter(network, config, categorizer,
@@ -94,6 +97,12 @@ public class TestFeaturePenaltyRegions {
             Path v1 = temporary.getRoot().toPath().resolve("v1" + extension);
             table.write(v1.toString(), (region, road) -> .01, false);
             assertNull(RegionTable.load(v1.toString(), python, "EPSG:2056", network, false).metadata("global", "v2_city_center"));
+            cost.setResetPenaltiesToZeros(false);
+            cost.setRegionsFile(v1.toString());
+            categorizer = new LinkCategorizer(network, config);
+            var regionOnly = new FeaturePenaltiesAdapter(network, config, categorizer,
+                    new PenaltyKeyManager(config, cost, network, categorizer), () -> null, () -> null, io, 1);
+            for (var link : network.getLinks().values()) assertEquals(.1, regionOnly.computePenalty(link), 1e-6);
         }
     }
 }

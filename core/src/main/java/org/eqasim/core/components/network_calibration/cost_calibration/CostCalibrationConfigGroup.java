@@ -179,6 +179,7 @@ public class CostCalibrationConfigGroup extends ReflectiveConfigGroup {
 
     public void applyContext(Config config) {
         regionsFile = resolvePath(config, regionsFile);
+        if (version.equals("v2")) getFeatureConfig().applyContext(config);
     }
 
     private static String resolvePath(Config config, String path) {

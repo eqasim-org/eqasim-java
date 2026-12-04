@@ -3,6 +3,8 @@ package org.eqasim.core.components.network_calibration.penaltyCalibrationV2;
 import com.google.inject.Provider;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -43,6 +45,8 @@ public final class FeaturePenaltiesAdapter implements LinkPenaltyCalibration {
     private final boolean active;
     private final boolean calibrating;
     private final boolean attributeReplay;
+    private final boolean networkOverrides;
+    private final Map<String, Map<String, Double>> savedMetadata;
     private final CountsProcessor counts;
     private final FlowProcessor flows;
     private final FeaturePenaltyModel model;
@@ -79,7 +83,12 @@ public final class FeaturePenaltiesAdapter implements LinkPenaltyCalibration {
         this.sampleSize = sampleSize;
         active = parent.isLinkPenaltyActivated();
         calibrating = parent.isLinkPenaltyCalibrationActivated();
-        attributeReplay = !calibrating && config.getRegionsFile().isBlank() && !config.getResetPenaltiesToZeros();
+        networkOverrides = !calibrating && !config.getResetPenaltiesToZeros() && network.getLinks().values().stream()
+                .anyMatch(link -> categorizer.isCarLink(link) && !categorizer.isOutsideLink(link) && storedFactor(link).isPresent());
+        attributeReplay = !calibrating && !config.getResetPenaltiesToZeros() && (network.getLinks().values().stream()
+                .filter(link -> categorizer.getPenaltyGroupKey(link) != null).allMatch(link -> storedFactor(link).isPresent())
+                || config.getRegionsFile().isBlank() && settings.getCoefficientsFile().isBlank());
+        savedMetadata = active && !attributeReplay && !config.getResetPenaltiesToZeros() ? loadSavedMetadata() : Map.of();
         if (!Double.isFinite(sampleSize) || sampleSize <= 0) throw new IllegalArgumentException("Sample size must be positive");
         if (!Double.isFinite(config.getRobustErrorThreshold()) || config.getRobustErrorThreshold() <= 0
                 || !Double.isFinite(config.getRobustErrorEpsilon()) || config.getRobustErrorEpsilon() <= 0) {
@@ -102,6 +111,32 @@ public final class FeaturePenaltiesAdapter implements LinkPenaltyCalibration {
         }
     }
 
+    private java.util.OptionalDouble storedFactor(Link link) {
+        var value = NetworkCalibrationUtils.readDoubleAttribute(link, NetworkCalibrationUtils.PENALTY_ATTRIBUTE);
+        if (link.getAttributes().getAttribute(NetworkCalibrationUtils.PENALTY_ATTRIBUTE) != null && value.isEmpty())
+            throw new IllegalArgumentException("Invalid penalty on link " + link.getId());
+        if (value.isPresent() && (!Double.isFinite(value.getAsDouble()) || value.getAsDouble() < 0))
+            throw new IllegalArgumentException("Invalid penalty on link " + link.getId());
+        return value;
+    }
+
+    private Map<String, Map<String, Double>> loadSavedMetadata() {
+        Path path = !settings.getCoefficientsFile().isBlank() ? Path.of(settings.getCoefficientsFile())
+                : config.getRegionsFile().isBlank() ? null : PenaltyModelFile.companion(config.getRegionsFile());
+        if (path == null || settings.getCoefficientsFile().isBlank() && !Files.exists(path)) return Map.of();
+        var file = PenaltyModelFile.read(path);
+        if (calibrating && file.purpose().equals("fallback-model")) return Map.of();
+        if (!config.getRegions().names().containsAll(file.regionalCorrections().keySet())
+                || !config.getRegions().names().containsAll(file.globalFallbacks().keySet()))
+            throw new IllegalArgumentException("V2 JSON contains regions absent from regionsFile: " + path);
+        return file.metadata();
+    }
+
+    private Double metadata(String region, String field) {
+        return savedMetadata.isEmpty() ? config.getRegions().metadata(region, field)
+                : savedMetadata.getOrDefault(region, Map.of()).get(field);
+    }
+
     /** Classifies once and retains compact numeric scores and shared feature rows. */
     private void prepareFeatures() {
         if (attributeReplay) {
@@ -118,6 +153,7 @@ public final class FeaturePenaltiesAdapter implements LinkPenaltyCalibration {
             if (key == null) continue;
             groups.computeIfAbsent(key, this::createGroup);
             if (!attributeReplay) {
+                if (networkOverrides && storedFactor(link).isPresent()) continue;
                 if (link.getAttributes().getAttribute(CITY_CENTER_ATTRIBUTE) == null) missing++;
                 centers[link.getId().index()] = (byte) cityCenterScore(link);
             }
@@ -154,6 +190,25 @@ public final class FeaturePenaltiesAdapter implements LinkPenaltyCalibration {
                 refreshFactors();
                 return;
             }
+            if (groups.values().stream().allMatch(group -> config.getRegions().initial(
+                    group.key.getRegionName(), group.key.getLinkCategory()) != null)) {
+                double[] values = model.coefficients();
+                var definitions = model.coefficientDefinitions();
+                for (int i = 0; i < values.length; i++) {
+                    if (i == 5) continue;
+                    var definition = definitions.get(i);
+                    int road = i < 5 ? i + 1 : (i - 6) % 5 + 1;
+                    Double base = config.getRegions().initial("global", road);
+                    double global = base == null ? 0 : base;
+                    Double regional = config.getRegions().initial(definition.region(), road);
+                    if (global < 0 || regional != null && regional < 0)
+                        throw new IllegalArgumentException("V2 initial region penalties must be nonnegative");
+                    values[i] = i < 5 ? global : regional == null ? 0 : regional - global;
+                }
+                model.initialize(values);
+                refreshFactors();
+                return;
+            }
             var fit = model.newFit();
             for (Link link : network.getLinks().values()) {
                 Group group = group(link);
@@ -171,11 +226,11 @@ public final class FeaturePenaltiesAdapter implements LinkPenaltyCalibration {
 
     private double[] readModelMetadata() {
         List<FeaturePenaltyModel.Coefficient> definitions = model.coefficientDefinitions();
-        if (config.getRegions().metadata(RegionTable.GLOBAL, "v2_city_center") == null) return null;
+        if (metadata(RegionTable.GLOBAL, "v2_city_center") == null) return null;
         double[] values = new double[definitions.size()];
         for (int i = 0; i < definitions.size(); i++) {
             var definition = definitions.get(i);
-            Double value = i < 6 ? config.getRegions().metadata(definition.region(), definition.column())
+            Double value = !savedMetadata.isEmpty() || i < 6 ? metadata(definition.region(), definition.column())
                     : readRegionalCoefficient(config.getRegions(), definition);
             if (value == null) throw new IllegalArgumentException("Incomplete V2 model metadata: "
                     + definition.region() + "." + definition.column());
@@ -212,7 +267,7 @@ public final class FeaturePenaltiesAdapter implements LinkPenaltyCalibration {
         if (real == null) return null;
         PenaltyGroupKey key = keys.toCalibrationKey(real);
         if (!calibrating) {
-            Double fallback = config.getRegions().metadata(real.getRegionName(), "v2_fallback_" + real.getRoadName());
+            Double fallback = metadata(real.getRegionName(), "v2_fallback_" + real.getRoadName());
             if (fallback != null) {
                 if (fallback != 0 && fallback != 1) throw new IllegalArgumentException("V2 fallback flag must be zero or one for " + real);
                 if (fallback == 1) key = new PenaltyGroupKey(real.getLinkCategory(), RegionTable.GLOBAL);
@@ -235,7 +290,7 @@ public final class FeaturePenaltiesAdapter implements LinkPenaltyCalibration {
     @Override public double computePenalty(Link link) {
         if (!active || disabled) return 0;
         double factor;
-        if (attributeReplay) {
+        if (attributeReplay || networkOverrides && storedFactor(link).isPresent()) {
             if (!categorizer.isCarLink(link) || categorizer.isOutsideLink(link)) return 0;
             factor = NetworkCalibrationUtils.readDoubleAttribute(link, NetworkCalibrationUtils.PENALTY_ATTRIBUTE).orElse(0);
         } else {
@@ -302,7 +357,7 @@ public final class FeaturePenaltiesAdapter implements LinkPenaltyCalibration {
 
     private void persistFactors() {
         for (Link link : network.getLinks().values()) {
-            if (group(link) != null) NetworkCalibrationUtils.writeDoubleAttribute(link,
+            if (group(link) != null && !(networkOverrides && storedFactor(link).isPresent())) NetworkCalibrationUtils.writeDoubleAttribute(link,
                     NetworkCalibrationUtils.PENALTY_ATTRIBUTE, factors[link.getId().index()]);
         }
     }
@@ -318,7 +373,8 @@ public final class FeaturePenaltiesAdapter implements LinkPenaltyCalibration {
                 PenaltyGroupKey key = categorizer.getPenaltyGroupKey(link);
                 if (key == null) continue;
                 double[] stats = means.computeIfAbsent(key, k -> new double[2]);
-                stats[0] += factors[link.getId().index()]; stats[1]++;
+                stats[0] += networkOverrides && storedFactor(link).isPresent() ? storedFactor(link).getAsDouble()
+                        : factors[link.getId().index()]; stats[1]++;
             }
             config.getRegions().write(output.getOutputFilename("final_penalty_regions" + config.getRegions().extension()),
                     (name, road) -> {
@@ -327,8 +383,32 @@ public final class FeaturePenaltiesAdapter implements LinkPenaltyCalibration {
                         PenaltyGroupKey effective = effectiveKey(key);
                         return stats == null ? bounded(createGroup(effective),
                                 model.predict(model.features(road, effective.getRegionName(), 0))) : stats[0] / stats[1];
-                    }, false, modelMetadata());
+                    }, false);
         }
+        writeModelFile();
+    }
+
+    private void writeModelFile() {
+        Map<String, Double> roads = new LinkedHashMap<>();
+        Map<String, Map<String, Double>> regions = new LinkedHashMap<>();
+        Map<String, List<String>> fallbacks = new LinkedHashMap<>();
+        var rows = modelMetadata();
+        for (String road : RegionTable.ROADS) roads.put(road, rows.get("global").get("v2_road_" + road));
+        rows.forEach((region, fields) -> {
+            if (region.equals("global")) return;
+            Map<String, Double> corrections = new LinkedHashMap<>();
+            List<String> global = new ArrayList<>();
+            for (String road : RegionTable.ROADS) {
+                corrections.put(road, fields.get("v2_region_offset_" + road));
+                if (fields.getOrDefault("v2_fallback_" + road, 0.0) == 1) global.add(road);
+            }
+            regions.put(region, corrections);
+            if (!global.isEmpty()) fallbacks.put(region, global);
+        });
+        Path destination = config.getRegions().hasFile() ? PenaltyModelFile.companion(output.getOutputFilename(
+                "final_penalty_regions" + config.getRegions().extension())) : Path.of(output.getOutputFilename("final_penalty_v2_model.json"));
+        new PenaltyModelFile(1, networkOverrides ? "fallback-model" : "calibration-model", roads,
+                rows.get("global").get("v2_city_center"), regions, fallbacks).write(destination);
     }
 
     private Map<String, Map<String, Double>> modelMetadata() {

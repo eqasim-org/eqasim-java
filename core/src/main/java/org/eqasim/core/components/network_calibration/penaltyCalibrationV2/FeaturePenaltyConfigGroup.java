@@ -10,6 +10,16 @@ public final class FeaturePenaltyConfigGroup extends ReflectiveConfigGroup {
     private double regionalRegularization = 0.5;
     private double smoothing = 0.3;
     private int noImprovementPatience = 3;
+    private String coefficientsFile = "";
+    @StringGetter("coefficientsFile") public String getCoefficientsFile() { return coefficientsFile; }
+    @StringSetter("coefficientsFile") public void setCoefficientsFile(String value) { coefficientsFile = value; }
+    public void applyContext(org.matsim.core.config.Config config) {
+        if (!coefficientsFile.isBlank()) {
+            try { coefficientsFile = java.nio.file.Path.of(org.matsim.core.config.ConfigGroup.getInputFileURL(
+                    config.getContext(), coefficientsFile).toURI()).toString(); }
+            catch (java.net.URISyntaxException e) { throw new IllegalArgumentException("Invalid coefficientsFile", e); }
+        }
+    }
 
     public FeaturePenaltyConfigGroup() { super(GROUP_NAME); }
 
@@ -37,6 +47,7 @@ public final class FeaturePenaltyConfigGroup extends ReflectiveConfigGroup {
 
     @Override public Map<String, String> getComments() {
         var comments = super.getComments();
+        comments.put("coefficientsFile", "Optional V2 JSON model, relative to config. Otherwise auto-load <regions basename>.v2.json when present.");
         comments.put("regularization", "Ridge strength for shared road and city-centre effects (default: 0.05)");
         comments.put("regionalRegularization", "Ridge strength shrinking region-by-road corrections towards zero (default: 0.5)");
         comments.put("smoothing", "Weight of the latest simulated count in the per-iteration moving average (default: 0.3)");
