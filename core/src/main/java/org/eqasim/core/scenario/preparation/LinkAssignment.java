@@ -39,7 +39,13 @@ public class LinkAssignment {
 											activity.getFacilityId(), person.getId()));
 						}
 
-						activity.setLinkId(facility.getLinkId());
+						if (activity.getLinkId() != null && !activity.getLinkId().equals(facility.getLinkId())) {
+							throw new IllegalArgumentException("Activity and facility links disagree for person "
+									+ person.getId() + ", facility " + activity.getFacilityId());
+						}
+						if (activity.getLinkId() == null) {
+							activity.setLinkId(facility.getLinkId());
+						}
 					}
 				}
 			}

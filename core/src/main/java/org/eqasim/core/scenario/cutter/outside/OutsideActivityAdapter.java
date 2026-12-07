@@ -31,6 +31,16 @@ public class OutsideActivityAdapter {
 						Activity activity = (Activity) element;
 
 						if (activity.getType().equals("outside")) {
+							ActivityFacility assigned = activity.getFacilityId() == null ? null
+									: facilities.getFacilities().get(activity.getFacilityId());
+							// A newly clipped activity can move away from its old facility.
+							// Otherwise retain the existing facility and its authoritative link.
+							if (assigned != null && assigned.getLinkId() != null
+									&& roadNetwork.getLinks().containsKey(assigned.getLinkId())
+									&& assigned.getCoord() != null && assigned.getCoord().equals(activity.getCoord())) {
+								activity.setLinkId(assigned.getLinkId());
+								continue;
+							}
 							Link activityLink = null;
 
 							if (activity.getLinkId() != null) {
