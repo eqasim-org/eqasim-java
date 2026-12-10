@@ -5,10 +5,10 @@ import org.matsim.api.core.v01.network.Link;
 import org.matsim.api.core.v01.population.Person;
 
 public class RoutingPenaltyByLinkCategory implements RoutingPenalty {
-    private final PenaltiesAdapter penalties;
+    private final LinkPenaltyCalibration penalties;
     private final RoutingPenalty delegate;
 
-    public RoutingPenaltyByLinkCategory(PenaltiesAdapter penalties, RoutingPenalty delegate) {
+    public RoutingPenaltyByLinkCategory(LinkPenaltyCalibration penalties, RoutingPenalty delegate) {
         this.penalties = penalties;
         this.delegate = delegate;
     }

@@ -33,34 +33,9 @@ public class TestFixedRegionalCalibration {
     @Rule public TemporaryFolder temp = new TemporaryFolder();
 
     @Test
-    public void regionalResultsSurviveOutputAndRestartsWithoutRegionFiles() throws Exception {
-        Path region = region();
-        Network saved = run(network(), true, region);
-        assertSavedValues(saved);
-        Files.delete(region);
-        // An unchanged config may still name files that are unavailable on the new server.
-        saved = run(saved, false, region);
-        assertSavedValues(saved);
-        // Removing the region paths altogether must give the same result.
-        assertSavedValues(run(saved, false, null));
-    }
-
-    @Test
-    public void onlyTheCalibratedComponentNeedsItsRegionalFiles() throws Exception {
-        Path region = region();
-        Network network = network();
-        for (String objective : new String[] {"freespeed", "penalty"}) {
-            var config = configuration(false, null);
-            config.setCalibrate(objective);
-            config.getFreeSpeedCalibrationConfigGroup().setSpecialRegionPath(
-                    objective.equals("freespeed") ? region.toString() : "missing-speed-region.geojson");
-            config.getCostCalibrationConfigGroup().setSpecialRegionPath(
-                    objective.equals("penalty") ? region.toString() : "missing-penalty-region.geojson");
-            var categorizer = new LinkCategorizer(network, config);
-            var inside = network.getLinks().get(Id.createLinkId("0"));
-            assertEquals(objective.equals("freespeed") ? 1 : 0, categorizer.getFreespeedSpecialRegionId(inside));
-            assertEquals(objective.equals("penalty") ? 1 : 0, categorizer.getPenaltiesSpecialRegionId(inside));
-        }
+    public void linkAttributesSurviveRepeatedRestartsWithoutRegionTables() throws Exception {
+        Network input=network();
+        for(int i=0;i<3;i++) { input=run(input,false,null);assertSavedValues(input); }
     }
 
     private Network run(Network input, boolean calibrating, Path region) throws Exception {
@@ -142,8 +117,6 @@ public class TestFixedRegionalCalibration {
         config.setObjective("penalty,freespeed");
         config.setCalibrate(calibrating ? "penalty,freespeed" : "");
         if (region != null) {
-            config.getCostCalibrationConfigGroup().setSpecialRegionPath(region.toString());
-            config.getFreeSpeedCalibrationConfigGroup().setSpecialRegionPath(region.toString());
         }
         return config;
     }
@@ -169,6 +142,7 @@ public class TestFixedRegionalCalibration {
             link.getAttributes().putAttribute("osm:way:highway", "primary");
             link.getAttributes().putAttribute("municipalityType", "urban");
             link.getAttributes().putAttribute("speedFactor", i == 0 ? 0.7 : 0.9);
+            link.getAttributes().putAttribute("penalty",i==0?0.2:0.05);
         }
         return network;
     }

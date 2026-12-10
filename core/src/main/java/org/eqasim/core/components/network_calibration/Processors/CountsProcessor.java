@@ -153,9 +153,9 @@ public class CountsProcessor {
                 }
 
                 OutputPoint point = new OutputPoint();
-                point.linkCategory = key.getLinkCategory();
-                point.urban = key.isUrban();
-                point.specialRegion = key.getSpecialRegion();
+                point.linkCategory = key.getRoadName();
+
+                point.specialRegion = key.getRegionName();
                 point.averageCount = entry.getValue();
                 writer.write(point);
             }
@@ -206,14 +206,13 @@ public class CountsProcessor {
     }
 
     static public class OutputPoint {
-        @JsonProperty("linkCategory")
-        public int linkCategory;
+        @JsonProperty("road")
+        public String linkCategory;
 
-        @JsonProperty("isUrban")
-        public boolean urban;
 
-        @JsonProperty("specialRegion")
-        public int specialRegion;
+
+        @JsonProperty("region")
+        public String specialRegion;
 
         @JsonProperty("averageCount")
         public double averageCount;

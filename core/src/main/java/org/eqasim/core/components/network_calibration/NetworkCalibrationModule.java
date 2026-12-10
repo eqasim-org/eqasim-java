@@ -13,6 +13,8 @@ import org.eqasim.core.components.network_calibration.Processors.CountsProcessor
 import org.eqasim.core.components.network_calibration.Processors.FlowProcessor;
 import org.eqasim.core.components.network_calibration.capacities.CapacityCorrector;
 import org.eqasim.core.components.network_calibration.cost_calibration.PenaltiesAdapter;
+import org.eqasim.core.components.network_calibration.cost_calibration.LinkPenaltyCalibration;
+import org.eqasim.core.components.network_calibration.penaltyCalibrationV2.FeaturePenaltiesAdapter;
 import org.eqasim.core.components.network_calibration.cost_calibration.PenaltyManager;
 import org.eqasim.core.components.network_calibration.cost_calibration.PenaltyKeyManager;
 import org.eqasim.core.components.network_calibration.cost_calibration.RoutingPenaltyByLinkCategory;
@@ -88,7 +90,7 @@ public class NetworkCalibrationModule extends AbstractEqasimExtension {
                 addTravelDisutilityFactoryBinding("car_passenger").to(EqasimTravelDisutilityFactory.class);
                 addTravelDisutilityFactoryBinding("truck").to(EqasimTravelDisutilityFactory.class);
 
-                addControllerListenerBinding().to(PenaltiesAdapter.class).asEagerSingleton();
+                addControllerListenerBinding().to(LinkPenaltyCalibration.class);
             }
 
             if (agentCalibration) {
@@ -141,7 +143,7 @@ public class NetworkCalibrationModule extends AbstractEqasimExtension {
 
     @Provides
     @Singleton
-    public PenaltiesAdapter providePenaltiesAdapter(Network network,
+    public LinkPenaltyCalibration provideSelectedPenalties(Network network,
                                                     Provider<CountsProcessor> countsProcessorProvider,
                                                     Provider<FlowProcessor> flowProcessorProvider,
                                                     OutputDirectoryHierarchy outputHierarchy,
@@ -151,13 +153,17 @@ public class NetworkCalibrationModule extends AbstractEqasimExtension {
                                                     PenaltyManager penaltyManager) {
         NetworkCalibrationConfigGroup config = NetworkCalibrationConfigGroup.getOrCreate(getConfig());
         CostCalibrationConfigGroup costConfig = config.getCostCalibrationConfigGroup();
+        if ("v2".equals(costConfig.getVersion())) {
+            return new FeaturePenaltiesAdapter(network, config, categorizer, penaltyKeyManager,
+                    countsProcessorProvider, flowProcessorProvider, outputHierarchy, eqasimConfig.getSampleSize());
+        }
         return new PenaltiesAdapter(network, countsProcessorProvider, flowProcessorProvider, config, costConfig, outputHierarchy,
                 eqasimConfig, categorizer, penaltyKeyManager, penaltyManager);
     }
 
     @Provides
     @Singleton
-    public RoutingPenaltyByLinkCategory provideRoutingPenaltyByLinkCategory(PenaltiesAdapter penalties,
+    public RoutingPenaltyByLinkCategory provideRoutingPenaltyByLinkCategory(LinkPenaltyCalibration penalties,
                                                                             RoutingPenalty delegate){
         return new RoutingPenaltyByLinkCategory(penalties, delegate);
     }
@@ -197,7 +203,7 @@ public class NetworkCalibrationModule extends AbstractEqasimExtension {
                                                     OutputDirectoryHierarchy outputHierarchy,
                                                     LinkCategorizer categorizer,
                                                     FreespeedFactorManager factorManager,
-                                                    PenaltiesAdapter penaltiesAdapter,
+                                                    LinkPenaltyCalibration penaltiesAdapter,
                                                     TripsHandler tripsHandler) {
         NetworkCalibrationConfigGroup config = NetworkCalibrationConfigGroup.getOrCreate(getConfig());
         return new FreespeedAdapter(network, config, config.getFreeSpeedCalibrationConfigGroup(), outputHierarchy, categorizer, factorManager,
@@ -312,15 +318,12 @@ public class NetworkCalibrationModule extends AbstractEqasimExtension {
         CostCalibrationConfigGroup costConfig = config.getCostCalibrationConfigGroup();
         if (costActive) {
             requirePositive("costCalibration.updateInterval", costConfig.getUpdateInterval());
+            requireNonNegative("costCalibration.updateIntervalIncreasePeriod", costConfig.getUpdateIntervalIncreasePeriod());
             requireNonNegative("costCalibration.warmupIterations", costConfig.getWarmupIterations());
-            if (costConfig.getMinPenalty() > costConfig.getMaxPenalty()) {
-                throw new IllegalArgumentException("costCalibration.minPenalty must be <= maxPenalty.");
-            }
             requirePositive("costCalibration.learningRateDecayScale", costConfig.getLearningRateDecayScale());
             requireFraction("costCalibration.signReversalFactor", costConfig.getSignReversalFactor());
             requireFraction("costCalibration.minimumGainMultiplier", costConfig.getMinimumGainMultiplier());
             requireFraction("costCalibration.gainRecoveryRate", costConfig.getGainRecoveryRate());
-            requirePositive("costCalibration.minObservationsUrbanRural", costConfig.getMinObservationsUrbanRural());
             requirePositive("costCalibration.minObservationsSpecialRegion", costConfig.getMinObservationsSpecialRegion());
         }
 
@@ -331,9 +334,6 @@ public class NetworkCalibrationModule extends AbstractEqasimExtension {
             }
             requirePositive("freespeedCalibration.updateInterval", freespeedConfig.getUpdateInterval());
             requireNonNegative("freespeedCalibration.warmupIterations", freespeedConfig.getWarmupIterations());
-            if (freespeedConfig.getMinFactor() <= 0.0 || freespeedConfig.getMinFactor() > freespeedConfig.getMaxFactor()) {
-                throw new IllegalArgumentException("freespeedCalibration.minFactor must be > 0 and <= maxFactor.");
-            }
             if (freespeedConfig.getTrimFraction() < 0.0 || freespeedConfig.getTrimFraction() >= 0.5) {
                 throw new IllegalArgumentException("freespeedCalibration.trimFraction must be in [0, 0.5).");
             }

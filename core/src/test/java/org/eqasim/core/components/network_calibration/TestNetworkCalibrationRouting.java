@@ -48,7 +48,16 @@ public class TestNetworkCalibrationRouting {
     @Rule public TemporaryFolder temporary = new TemporaryFolder();
 
     @Test public void calibrationProvidersAndParallelPlanRoutersInheritOptimizedSharedTimes() throws Exception {
+        runProviderChecks("v1");
+    }
+
+    @Test public void v2UsesTheSameOptimizedRoutersWithoutConstructingV1() throws Exception {
+        runProviderChecks("v2");
+    }
+
+    private void runProviderChecks(String version) throws Exception {
         var calibration = new NetworkCalibrationConfigGroup();
+        calibration.getCostCalibrationConfigGroup().setVersion(version);
         calibration.setActivate(true);
         calibration.setObjective("penalty,freespeed,agent,subpopulations");
         calibration.setCalibrate("freespeed");
@@ -116,6 +125,8 @@ public class TestNetworkCalibrationRouting {
         controller.addOverridingModule(new NetworkCalibrationModule());
         controller.addOverridingModule(new AbstractModule() {
             @Override public void install() {
+                if (version.equals("v2")) bind(org.eqasim.core.components.network_calibration.cost_calibration.PenaltiesAdapter.class)
+                        .toProvider(() -> { throw new AssertionError("V2 must not construct the V1 controller"); });
                 bind(TripListConverter.class).toInstance(mock(TripListConverter.class));
                 bind(RoutingPenalty.class).toInstance((link, person, time, cost) -> 0);
                 addTravelTimeBinding("bike").toInstance(bike);
@@ -124,6 +135,9 @@ public class TestNetworkCalibrationRouting {
         controller.addOverridingModule(new MemoryEfficientRoutingModule());
         controller.run();
         var injector = controller.getInjector();
+        var selected = injector.getInstance(org.eqasim.core.components.network_calibration.cost_calibration.LinkPenaltyCalibration.class);
+        assertEquals(version.equals("v2"), selected instanceof org.eqasim.core.components.network_calibration.penaltyCalibrationV2.FeaturePenaltiesAdapter);
+        assertSame(selected, injector.getInstance(org.eqasim.core.components.network_calibration.cost_calibration.LinkPenaltyCalibration.class));
         var factory = injector.getInstance(LeastCostPathCalculatorFactory.class);
         assertTrue(factory instanceof MemoryEfficientSpeedyALTFactory);
         assertSame(factory, injector.getInstance(LeastCostPathCalculatorFactory.class));

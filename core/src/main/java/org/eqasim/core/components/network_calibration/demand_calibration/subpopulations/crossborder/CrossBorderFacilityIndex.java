@@ -24,6 +24,7 @@ final class CrossBorderFacilityIndex {
     }
 
     public synchronized void add(ActivityFacility facility) {
+        if (CrossBorderActivityRules.isBoundaryFacility(facility.getId())) return;
         Coord coord = facility.getCoord();
         if (coord != null) {
             facilities.put(coord.getX(), coord.getY(), facility);

@@ -14,7 +14,7 @@ import java.util.Map;
 import java.util.stream.Stream;
 
 public class NetworkCalibrationConfigGroup extends ReflectiveConfigGroup {
-    public static final String GROUP_NAME = "eqasim:networkCalibration";
+    public static final String GROUP_NAME = "eqasim:networkParameters";
 
     public static final String PENALTY = "penalty";
     public static final String FREESPEED = "freespeed";
@@ -187,16 +187,23 @@ public class NetworkCalibrationConfigGroup extends ReflectiveConfigGroup {
         return parameterSet;
     }
 
+    private String regionCoordinateSystem;
+    public String getRegionCoordinateSystem() { return regionCoordinateSystem; }
     public void applyContext(Config config) {
+        regionCoordinateSystem = config.global().getCoordinateSystem();
         if (!countsFile.isBlank()) {
             URL url = ConfigGroup.getInputFileURL(config.getContext(), countsFile);
-            if (url != null) countsFile = url.getPath();
+            if (url != null) {
+                try { countsFile = java.nio.file.Path.of(url.toURI()).toString(); }
+                catch (java.net.URISyntaxException e) { throw new IllegalArgumentException("Invalid countsFile", e); }
+            }
         }
         getCostCalibrationConfigGroup().applyContext(config);
         getFreeSpeedCalibrationConfigGroup().applyContext(config);
     }
 
     public static NetworkCalibrationConfigGroup getOrCreate(Config config) {
+        if(config.getModules().containsKey("eqasim:networkCalibration")) throw new IllegalArgumentException("Rename eqasim:networkCalibration to eqasim:networkParameters and migrate region options to regionsFile.");
         NetworkCalibrationConfigGroup group = (NetworkCalibrationConfigGroup) config.getModules().get(GROUP_NAME);
         if (group == null) {
             group = new NetworkCalibrationConfigGroup();

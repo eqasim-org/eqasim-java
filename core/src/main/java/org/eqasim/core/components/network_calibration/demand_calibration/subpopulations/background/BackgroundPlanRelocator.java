@@ -235,6 +235,7 @@ public final class BackgroundPlanRelocator {
             double radiusSquared = radius * radius;
 
             for (ActivityFacility facility : nearby) {
+                if (CrossBorderActivityRules.isBoundaryFacility(facility.getId())) continue;
                 if (facility == excluded || facility.getCoord() == null) continue;
                 if (requiredActivityType != null
                         && !facility.getActivityOptions().isEmpty()

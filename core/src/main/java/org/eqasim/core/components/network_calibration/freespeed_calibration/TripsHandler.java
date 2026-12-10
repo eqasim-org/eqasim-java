@@ -194,6 +194,7 @@ public class TripsHandler {
             }
 
             double now = trip.departureTime;
+            var seenGroups = new java.util.HashSet<FreespeedCalibrationKey>();
             for (Link link : path.links) {
                 double linkTravelTime = computeLinkTravelTime(link, now);
                 now += linkTravelTime;
@@ -212,6 +213,7 @@ public class TripsHandler {
                         ignored -> new FreespeedFactorManager.GroupStats(freespeedConfig));
 
                 stats.addStat(observedTravelTime, simulatedTravelTime, weight, link.getLength(), link.getFreespeed());
+                if(!seenGroups.add(key)) stats.tripCount--; // Count observed trips, not links along a trip.
             }
 
             acceptedTrips++;
