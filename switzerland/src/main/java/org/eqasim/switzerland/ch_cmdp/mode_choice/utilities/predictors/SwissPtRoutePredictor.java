@@ -11,6 +11,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BiPredicate;
+import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -25,14 +26,19 @@ import org.eqasim.switzerland.ch_cmdp.mode_choice.utilities.variables.SwissPtLeg
 import org.eqasim.switzerland.ch_cmdp.mode_choice.utilities.variables.SwissPtVariables;
 import org.eqasim.switzerland.ch_cmdp.mode_choice.costs.pt.inputs.Authority;
 import org.eqasim.switzerland.ch_cmdp.mode_choice.costs.pt.inputs.NetworkOfDistances;
+import org.eqasim.switzerland.ch_cmdp.mode_choice.costs.pt.inputs.PtRoutes;
 import org.eqasim.switzerland.ch_cmdp.mode_choice.costs.pt.inputs.ZonalRegistry;
 import org.eqasim.switzerland.ch_cmdp.mode_choice.costs.pt.inputs.Zone;
+import org.matsim.api.core.v01.Coord;
 import org.matsim.api.core.v01.population.Leg;
 import org.matsim.api.core.v01.population.Person;
 import org.matsim.api.core.v01.population.PlanElement;
 import org.matsim.api.core.v01.population.Route;
 import org.matsim.contribs.discrete_mode_choice.model.DiscreteModeChoiceTrip;
+import org.matsim.core.config.Config;
 import org.matsim.core.utils.geometry.CoordUtils;
+import org.matsim.core.utils.geometry.CoordinateTransformation;
+import org.matsim.core.utils.geometry.transformations.TransformationFactory;
 import org.matsim.pt.routes.TransitPassengerRoute;
 import org.matsim.pt.transitSchedule.api.TransitLine;
 import org.matsim.pt.transitSchedule.api.TransitRoute;
@@ -53,18 +59,90 @@ public class SwissPtRoutePredictor extends CachedVariablePredictor<SwissPtVariab
     private static final AtomicBoolean warnedMissingSbbDistance = new AtomicBoolean();
     private static final AtomicBoolean warnedNoTransitRoute = new AtomicBoolean();
 
+    private static final AtomicBoolean warnedNoCoordinates = new AtomicBoolean();
+
+    /**
+     * The zones valid for subscriptions only, by network: no single ticket of their network is sold to or through them
+     * (a ticket by distance instead), but the subscriptions cover them. The Berner Oberland in Libero (zones 800 and
+     * above) and the Franches-Montagnes in Onde Verte (42): SUBSCRIPTION_ONLY in eqasim-switzerland
+     * (utils/gtfs_router/pricing.py).
+     */
+    public static final Map<String, Predicate<String>> SUBSCRIPTION_ONLY = Map.of(
+            "Libero", zone -> zone.matches("\\d+") && Integer.parseInt(zone) >= 800,
+            "OndeVerte", zone -> zone.equals("42"));
+
     private final TransitSchedule schedule;
     private final ZonalRegistry zonalRegistry;
     private final NetworkOfDistances networkOfDistances;
+    private final PtRoutes routes;
+    private final CoordinateTransformation toWgs84;   // null: the stops are not located (no fares by distance)
     private final Map<String, Set<String>> networkZones = new ConcurrentHashMap<>();
     private final Map<String, Boolean> sameZones = new ConcurrentHashMap<>();
+    private final Map<String, double[]> stopLonLat = new ConcurrentHashMap<>();
 
-    @Inject
+    /** Without the routes of the feed: no fares by operator, by distance or by origin and destination. */
 	public SwissPtRoutePredictor(TransitSchedule schedule, ZonalRegistry zonalRegistry, NetworkOfDistances sbbNetwork) {
+		this(schedule, zonalRegistry, sbbNetwork, PtRoutes.EMPTY, (String) null);
+	}
+
+    /**
+     * routes: the routes of the feed (pt_routes.csv); crs: the coordinate system of the schedule (global
+     * coordinateSystem of the config), to locate the stops in WGS84 for the fares by distance (null: not located).
+     */
+	public SwissPtRoutePredictor(TransitSchedule schedule, ZonalRegistry zonalRegistry, NetworkOfDistances sbbNetwork,
+            PtRoutes routes, String crs) {
 		this.schedule      = schedule;
         this.zonalRegistry = zonalRegistry;
         this.networkOfDistances = sbbNetwork;
+        this.routes = routes == null ? PtRoutes.EMPTY : routes;
+        this.toWgs84 = crs == null || crs.isBlank() || crs.equalsIgnoreCase("Atlantis") ? null
+                : TransformationFactory.getCoordinateTransformation(crs, TransformationFactory.WGS84);
 	}
+
+    @Inject
+	public SwissPtRoutePredictor(TransitSchedule schedule, ZonalRegistry zonalRegistry, NetworkOfDistances sbbNetwork,
+            PtRoutes routes, Config config) {
+		this(schedule, zonalRegistry, sbbNetwork, routes, config.global().getCoordinateSystem());
+	}
+
+    /**
+     * The zones of a leg for a single ticket: without the networks where it is in a zone valid for subscriptions only
+     * (SUBSCRIPTION_ONLY; single_ticket_zones in eqasim-switzerland).
+     */
+    public static Map<String, List<Zone>> singleTicketZones(Map<String, List<Zone>> zones) {
+        Map<String, List<Zone>> result = null;
+        for (Map.Entry<String, List<Zone>> entry : zones.entrySet()) {
+            Predicate<String> only = SUBSCRIPTION_ONLY.get(entry.getKey());
+            if (only != null && entry.getValue().stream().anyMatch(z -> only.test(z.getZoneId()))) {
+                if (result == null) {
+                    result = new LinkedHashMap<>(zones);
+                }
+                result.remove(entry.getKey());
+            }
+        }
+        return result == null ? zones : result;
+    }
+
+    /** The position of a stop of the schedule as (longitude, latitude) in WGS84, or null if the stops are not located. */
+    private double[] lonLat(TransitStopFacility stop) {
+        if (toWgs84 == null) {
+            return null;
+        }
+        return stopLonLat.computeIfAbsent(stop.getId().toString(), id -> {
+            Coord c = toWgs84.transform(stop.getCoord());
+            return new double[] { c.getX(), c.getY() };
+        });
+    }
+
+    /**
+     * The place of a stop (its GTFS id), for the stretches of the line subscriptions (LineSubscription): the smallest
+     * stop id among the stops of the same name linked by steps of at most StopPlaces.PLACE_M (the platforms of a
+     * station); the stop itself if the schedule does not have it. As stop_places in eqasim-switzerland, on the stops of
+     * the schedule.
+     */
+    public String place(String stopId) {
+        return StopPlaces.of(schedule, toWgs84).place(stopId);
+    }
 
     @SuppressWarnings("null")
     private Map<String, List<Zone>> cleanZoneInfo(Map<String, List<Zone>> zonesByStop) {
@@ -159,6 +237,7 @@ public class SwissPtRoutePredictor extends CachedVariablePredictor<SwissPtVariab
      * held by the most stops, then the first by their ids. The same rule as smallest_zone_cover in eqasim-switzerland
      * (utils/gtfs_router/pricing.py).
      */
+    @SuppressWarnings("null")
     public static List<String> smallestZoneCover(List<Set<String>> stopZones) {
         List<String> all = stopZones.stream().flatMap(Set::stream).distinct().sorted().collect(Collectors.toList());
         List<Set<String>> needed = stopZones.stream().filter(s -> !s.isEmpty()).collect(Collectors.toList());
@@ -376,7 +455,7 @@ public class SwissPtRoutePredictor extends CachedVariablePredictor<SwissPtVariab
                 stopZones.add(zonesAtStop);
             }
 
-            Map<String, List<Zone>> zones = cleanZoneInfo(stopsAndZones);
+            Map<String, List<Zone>> zones = singleTicketZones(cleanZoneInfo(stopsAndZones));
 
             double networkDistance = route.getDistance();
             double sbbDistance = computeSBBDistance(zones, accessStopId, egressStopId, networkDistance);
@@ -384,11 +463,29 @@ public class SwissPtRoutePredictor extends CachedVariablePredictor<SwissPtVariab
             SwissPtLegVariables legVariables = new SwissPtLegVariables(zones, departureTime, arrivalTime, networkDistance, sbbDistance, accessStopId, egressStopId, accessStop.getName(), egressStop.getName(),
                     stopIds, stopZones, stopDistances(visitedStops, networkDistance));
             legVariables.mode = transitRoute.getTransportMode() == null ? "" : transitRoute.getTransportMode();
+            legVariables.routeId = transitLine.getId().toString();
+            legVariables.route = routes.get(legVariables.routeId);
+            legVariables.stopLonLat = locate(visitedStops);
             legVariables.locate(this::isSwissStop);
             tripDescription.addStage(legVariables);
         }
 
         return tripDescription;
+    }
+
+    /** The positions of stops in WGS84 (lonLat), or none if the stops are not located. */
+    private double[][] locate(List<TransitStopFacility> stops) {
+        if (toWgs84 == null) {
+            if (routes.size() > 0 && warnedNoCoordinates.compareAndSet(false, true)) {
+                LOG.warn("The coordinate system of the schedule is not known: the fares by distance (distanceFare) are not used");
+            }
+            return new double[0][];
+        }
+        double[][] result = new double[stops.size()][];
+        for (int i = 0; i < stops.size(); i++) {
+            result[i] = lonLat(stops.get(i));
+        }
+        return result;
     }
 
     /**
@@ -540,6 +637,8 @@ public class SwissPtRoutePredictor extends CachedVariablePredictor<SwissPtVariab
         if (!partZones.isEmpty() && unpaid.isEmpty()) {
             return null;
         }
+        // the zones left to pay, on a single ticket (the zones valid for subscriptions only are paid on another ticket)
+        unpaid = singleTicketZones(unpaid);
 
         String fromId = leg.stopIds.get(begin);
         String toId = leg.stopIds.get(end);
@@ -554,6 +653,11 @@ public class SwissPtRoutePredictor extends CachedVariablePredictor<SwissPtVariab
                 fromId, toId, begin == 0 ? leg.fromNodeName : fromId, end == n - 1 ? leg.toNodeName : toId,
                 leg.stopIds.subList(begin, end + 1), leg.stopZones.subList(begin, end + 1), distances);
         part.mode = leg.mode;
+        part.routeId = leg.routeId;
+        part.route = leg.route;
+        if (leg.stopLonLat.length == n) {
+            part.stopLonLat = java.util.Arrays.copyOfRange(leg.stopLonLat, begin, end + 1);
+        }
         part.locate(this::isSwissStop);
         return part;
     }

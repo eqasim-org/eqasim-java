@@ -4,6 +4,7 @@ import org.eqasim.core.components.config.EqasimConfigGroup;
 import org.eqasim.core.simulation.EqasimConfigurator;
 import org.eqasim.switzerland.ch_cmdp.mode_choice.costs.pt.SwissPtPricingConfigGroup;
 import org.eqasim.switzerland.ch.mode_choice.SwissModeChoiceModule;
+import org.eqasim.switzerland.ch_cmdp.utils.pt.PtAnalysisConfigGroup;
 import org.matsim.api.core.v01.Id;
 import org.matsim.api.core.v01.Scenario;
 import org.matsim.api.core.v01.population.Person;
@@ -19,6 +20,7 @@ public class SwitzerlandConfigurator extends EqasimConfigurator {
 		this.cmd = cmd;
 		
 		registerConfigGroup(new SwissPtPricingConfigGroup(), true);
+		registerConfigGroup(new PtAnalysisConfigGroup(), true);
 		registerModule(new SwissModeChoiceModule(cmd));
 	}
 

@@ -41,6 +41,7 @@ public class CmdpVariablesWriter extends StandardVariablesWriter {
             "bike", List.of("travelTime_min"), "walk", List.of("travelTime_min"),
             "car_passenger", List.of("drivingLicense", "veryLongDistance", "carOwnershipRatio", "hasCar", "travelTime_min",
                     "distance_km", "previousPassenger", "anyPreviousPassenger", "passengerOriginHome"));
+    @SuppressWarnings("null")
     private static final Map<String, List<String>> COLUMNS = MODE_COLUMNS.entrySet().stream().collect(
             java.util.stream.Collectors.toUnmodifiableMap(Map.Entry::getKey, entry -> {
                 List<String> columns = new ArrayList<>(COMMON);

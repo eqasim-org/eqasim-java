@@ -54,9 +54,30 @@ public final class SwissPtTripCost {
     }
 
     /**
+     * What is left to pay of each leg with line subscriptions (LineSubscription: the French subscriptions of a coach
+     * line or of a TER stretch): a whole leg they cover is not paid (null), whatever the zone subscriptions leave of it.
+     * legs: the whole legs; paid: the part of each still to pay.
+     */
+    public static List<SwissPtLegVariables> withLineSubscription(List<SwissPtLegVariables> legs,
+            List<SwissPtLegVariables> paid, LineSubscription lines, SwissPtRoutePredictor predictor,
+            SwissPtStageCostCalculator calculators) {
+        if (lines == null || lines.isEmpty()) {
+            return paid;
+        }
+        List<SwissPtLegVariables> rest = new ArrayList<>(paid);
+        for (int k = 0; k < legs.size(); k++) {
+            if (rest.get(k) != null && calculators.lineCovers(legs.get(k), lines, predictor::place)) {
+                rest.set(k, null);
+            }
+        }
+        return rest;
+    }
+
+    /**
      * The price of a trip without free travel (hasFreeTravel). With a regional subscription (Verbundabo), only what the
      * trip travels outside the zones of the person's RegionalSubscriptionProducts is paid; without the subscription,
-     * the whole trip. With a GA, the legs in Switzerland are not paid either (withGeneralSubscription). The usual
+     * the whole trip. The legs that the person's line subscriptions (LineSubscriptionProducts) cover are not paid
+     * (withLineSubscription). With a GA, the legs in Switzerland are not paid either (withGeneralSubscription). The usual
      * tickets, or a Léman Pass single ticket and the usual tickets of the other legs (SwissPtStageCostCalculator.price),
      * at most MAXIMUM_PRICE (MAXIMUM_PRICE_HALF_FARE with the half fare).
      */
@@ -66,6 +87,7 @@ public final class SwissPtTripCost {
         List<SwissPtLegVariables> paid = regionalSubscription
                 ? predictor.uncoveredLegs(trip, RegionalSubscription.of(person))
                 : trip.legVariables;
+        paid = withLineSubscription(trip.legVariables, paid, LineSubscription.of(person), predictor, calculators);
         if (generalSubscription) {
             paid = withGeneralSubscription(paid, predictor);
         }

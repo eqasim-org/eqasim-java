@@ -33,6 +33,7 @@ import org.matsim.vehicles.VehicleUtils;
 final class ExportBikeRouting {
     private ExportBikeRouting() { }
 
+    @SuppressWarnings("deprecation")
     static void run(Scenario source, Config target, Supplier<Injector> services) {
         Scenario view = new ExportScenario(source, target);
         var modes = Set.of(TransportMode.bike);
@@ -74,6 +75,7 @@ final class ExportBikeRouting {
     }
 
     /** Teleported modes are omitted by startup vehicle preparation; exported network legs need those IDs too. */
+    @SuppressWarnings("deprecation")
     private static void prepareBikeVehicles(Scenario scenario) {
         var vehicles = scenario.getVehicles();
         for (var person : scenario.getPopulation().getPersons().values()) {

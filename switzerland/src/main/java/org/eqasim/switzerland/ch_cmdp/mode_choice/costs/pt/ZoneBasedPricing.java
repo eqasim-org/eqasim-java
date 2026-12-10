@@ -101,6 +101,7 @@ public class ZoneBasedPricing implements PtStageCostCalculator {
     }
 
     /** A discount (in %) for the ages from min_age to max_age; where several apply, the largest one is taken. */
+    @SuppressWarnings("null")
     public void setAgeSpecificDiscount(int min_age, int max_age, double discount){
         for (int age = min_age; age <= max_age; age++){
             ageDiscounts.merge(age, discount, Math::max);
@@ -160,6 +161,7 @@ public class ZoneBasedPricing implements PtStageCostCalculator {
         }
     }
 
+    @SuppressWarnings("null")
     @Override
     public double calculatePrice(String authorityId, List<SwissPtLegVariables> legs, boolean hasHalbtax, PersonVariables personVariables) {
         Set<String> visitedZoneIds = legs.stream()

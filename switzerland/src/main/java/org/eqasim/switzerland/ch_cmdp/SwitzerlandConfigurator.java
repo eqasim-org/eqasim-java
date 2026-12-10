@@ -4,6 +4,7 @@ import org.eqasim.core.simulation.EqasimConfigurator;
 import org.eqasim.switzerland.ch_cmdp.mode_choice.costs.pt.SwissPtPricingConfigGroup;
 import org.eqasim.switzerland.ch_cmdp.mode_choice.SwissModeChoiceModule;
 import org.eqasim.switzerland.ch_cmdp.routing.pt_cache.PtRouteCacheConfigGroup;
+import org.eqasim.switzerland.ch_cmdp.utils.pt.PtAnalysisConfigGroup;
 import org.eqasim.switzerland.ch_cmdp.walk.WalkConfigGroup;
 import org.matsim.api.core.v01.Scenario;
 import org.matsim.api.core.v01.TransportMode;
@@ -27,6 +28,7 @@ public class SwitzerlandConfigurator extends EqasimConfigurator {
 		registerConfigGroup(new SwissPtPricingConfigGroup(), true);
 		registerConfigGroup(new PtRouteCacheConfigGroup(), true);
 		registerConfigGroup(new WalkConfigGroup(), true);
+		registerConfigGroup(new PtAnalysisConfigGroup(), true);
 		registerModule(new SwissModeChoiceModule(cmd));
 	}
 

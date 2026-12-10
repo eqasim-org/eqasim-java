@@ -21,14 +21,16 @@ public class PenaltyManager {
 
     private final Map<PenaltyGroupKey, Double> penalties = new HashMap<>();
     private final Map<PenaltyGroupKey, Deque<Double>> lastFourPenalties = new HashMap<>();
-    private final CostCalibrationConfigGroup regionalConfig;
+    private final double minPenalty;
+    private final double maxPenalty;
     private final boolean calibrate;
 
     /**
      * Constructs a PenaltyManager with bounds and calibration flag.
      */
     public PenaltyManager(NetworkCalibrationConfigGroup config, CostCalibrationConfigGroup costConfig) {
-        this.regionalConfig = costConfig;
+        this.minPenalty = costConfig.getMinPenalty();
+        this.maxPenalty = costConfig.getMaxPenalty();
         this.calibrate = config.isLinkPenaltyActivated() && config.isActivated()
                 && config.isLinkPenaltyCalibrationActivated();
     }
@@ -56,11 +58,7 @@ public class PenaltyManager {
         }
 
         for (Map.Entry<PenaltyGroupKey, Double> entry : initialPenalties.entrySet()) {
-            if(calibrate) setPenalty(entry.getKey(), entry.getValue());
-            else {
-                if(!Double.isFinite(entry.getValue()) || entry.getValue()<=-1) throw new IllegalArgumentException("Invalid initial penalty: "+entry);
-                penalties.put(entry.getKey(),entry.getValue());
-            }
+            setPenalty(entry.getKey(), entry.getValue());
         }
         logger.info("Initialized {} penalty groups from input values.", penalties.size());
     }
@@ -97,7 +95,7 @@ public class PenaltyManager {
      * Sets the penalty for a category, clamping to bounds.
      */
     public void setPenalty(PenaltyGroupKey key, double penalty) {
-        double clampedPenalty = clip(penalty, regionalConfig.getRegions().minimum(key.getRegionName(),key.getLinkCategory(),false), regionalConfig.getRegions().maximum(key.getRegionName(),key.getLinkCategory(),false));
+        double clampedPenalty = clip(penalty, minPenalty, maxPenalty);
         penalties.put(key, clampedPenalty);
     }
 

@@ -5,7 +5,6 @@ import java.util.List;
 import org.eqasim.core.simulation.mode_choice.cost.AbstractCostModel;
 import org.eqasim.switzerland.ch_cmdp.mode_choice.costs.pt.SwissPtStageCostCalculator;
 import org.eqasim.switzerland.ch_cmdp.mode_choice.costs.pt.SwissPtTripCost;
-import org.eqasim.switzerland.ch.mode_choice.parameters.SwissCostParameters;
 import org.eqasim.switzerland.ch.mode_choice.utilities.predictors.SwissPersonPredictor;
 import org.eqasim.switzerland.ch_cmdp.mode_choice.utilities.predictors.SwissPtRoutePredictor;
 import org.eqasim.switzerland.ch.mode_choice.utilities.variables.SwissPersonVariables;
@@ -17,16 +16,14 @@ import org.matsim.contribs.discrete_mode_choice.model.DiscreteModeChoiceTrip;
 import com.google.inject.Inject;
 
 public class SwissPtCostModel extends AbstractCostModel {
-	private final SwissCostParameters parameters;
 	private final SwissPersonPredictor predictor;
 	private final SwissPtRoutePredictor ptRoutePredictor;
 	private final SwissPtStageCostCalculator calculators;
 
 	@Inject
-	public SwissPtCostModel(SwissCostParameters costParameters, SwissPersonPredictor predictor, SwissPtRoutePredictor ptRoutePredictor, SwissPtStageCostCalculator calculators) {
+	public SwissPtCostModel(SwissPersonPredictor predictor, SwissPtRoutePredictor ptRoutePredictor, SwissPtStageCostCalculator calculators) {
 		super("pt");
 
-		this.parameters       = costParameters;
 		this.predictor        = predictor;
 		this.ptRoutePredictor = ptRoutePredictor;
 		this.calculators      = calculators;

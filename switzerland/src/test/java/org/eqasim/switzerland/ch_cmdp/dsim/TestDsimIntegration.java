@@ -174,6 +174,7 @@ public class TestDsimIntegration {
         restart(networkBikes, false);
     }
 
+    @SuppressWarnings("deprecation")
     private void restart(boolean networkBikes, boolean exportNetworkBikes) throws Exception {
         var prepared = prepareScenario(1, networkBikes, true, exportNetworkBikes);
         var scenario = prepared.scenario();
@@ -299,6 +300,7 @@ public class TestDsimIntegration {
         return prepareScenario(threads, networkBikes, restartTest, false);
     }
 
+    @SuppressWarnings({ "deprecation", "null" })
     private Prepared prepareScenario(int threads, boolean networkBikes, boolean restartTest, boolean exportNetworkBikes) throws Exception {
         var config = ConfigUtils.createConfig(new EqasimConfigGroup());
         config.controller().setOutputDirectory(temp.newFolder("run" + threads).toString());

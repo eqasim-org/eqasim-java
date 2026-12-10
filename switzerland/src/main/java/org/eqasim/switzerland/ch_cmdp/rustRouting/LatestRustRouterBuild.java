@@ -32,6 +32,7 @@ final class LatestRustRouterBuild {
         Files.createDirectories(cache);
         try (var channel = FileChannel.open(cache.resolve("source.lock"),
                         StandardOpenOption.CREATE, StandardOpenOption.WRITE);
+                @SuppressWarnings("unused")
                 var lock = channel.lock()) {
             Path source = cache.resolve("source");
             if (!Files.isRegularFile(source.resolve("Cargo.toml"))) {
@@ -74,6 +75,7 @@ final class LatestRustRouterBuild {
         Files.createDirectories(directory);
         try (var channel = FileChannel.open(directory.resolve("build.lock"),
                         StandardOpenOption.CREATE, StandardOpenOption.WRITE);
+                @SuppressWarnings("unused")
                 var lock = channel.lock()) {
             Path library = directory.resolve(platform.library());
             Path checksum = directory.resolve("built.sha256");
@@ -105,6 +107,7 @@ final class LatestRustRouterBuild {
         Path python = tools.resolve(windows ? "venv/Scripts/python.exe" : "venv/bin/python");
         try (var channel = FileChannel.open(tools.resolve("setup.lock"),
                         StandardOpenOption.CREATE, StandardOpenOption.WRITE);
+                @SuppressWarnings("unused")
                 var lock = channel.lock()) {
             if (!Files.isRegularFile(tools.resolve("ready"))) {
                 runner.run(List.of(windows ? "python" : "python3", "-m", "venv", tools.resolve("venv").toString()), directory, log);

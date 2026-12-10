@@ -9,7 +9,6 @@ import java.util.Map;
 
 import org.eqasim.core.simulation.mode_choice.utilities.predictors.PersonPredictor;
 import org.eqasim.switzerland.ch.mode_choice.SwissModeChoiceModule;
-import org.eqasim.switzerland.ch.mode_choice.parameters.SwissCostParameters;
 import org.eqasim.switzerland.ch.mode_choice.utilities.predictors.SwissPersonPredictor;
 import org.eqasim.switzerland.ch_cmdp.mode_choice.costs.pt.RegionalSubscription;
 import org.eqasim.switzerland.ch_cmdp.mode_choice.costs.pt.inputs.Authority;
@@ -53,8 +52,7 @@ public class TestChPtCostModel {
             new Zone(ZVV, "121", List.of("8500003")),
             new Zone(ZVV, "122", List.of("8500004"))));
 
-    private final SwissPtCostModel model = new SwissPtCostModel(SwissCostParameters.buildDefault(),
-            new SwissPersonPredictor(new PersonPredictor()), new SwissPtRoutePredictor(schedule, registry, new NetworkOfDistances()),
+    private final SwissPtCostModel model = new SwissPtCostModel(new SwissPersonPredictor(new PersonPredictor()), new SwissPtRoutePredictor(schedule, registry, new NetworkOfDistances()),
             SwissModeChoiceModule.createDefaultPtStageCostCalculator());
 
     private static TransitSchedule schedule() {

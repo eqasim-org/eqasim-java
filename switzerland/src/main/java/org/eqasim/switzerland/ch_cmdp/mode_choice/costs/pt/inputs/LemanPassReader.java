@@ -160,6 +160,7 @@ public class LemanPassReader {
     }
 
     /** A set of places separated by "|". */
+    @SuppressWarnings("null")
     static Set<String> places(String text) {
         Set<String> places = new LinkedHashSet<>();
         if (text != null) {

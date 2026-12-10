@@ -7,7 +7,6 @@ public final class PenaltyGroupKey {
     private final int linkCategory;
     private final boolean urban;
     private final int specialRegion;
-    private final String regionName;
 
     public PenaltyGroupKey(int linkCategory, boolean urban, int specialRegion) {
         if (linkCategory < 1 || linkCategory > 5) {
@@ -20,7 +19,6 @@ public final class PenaltyGroupKey {
         this.linkCategory = linkCategory;
         this.urban = urban;
         this.specialRegion = specialRegion;
-        this.regionName = specialRegion == 0 ? "global" : "legacy_" + specialRegion;
     }
 
     public int getLinkCategory() {
@@ -35,15 +33,6 @@ public final class PenaltyGroupKey {
         return specialRegion;
     }
 
-    public PenaltyGroupKey(int category, String regionName) {
-        this.linkCategory = category;
-        this.specialRegion = 0;
-        this.regionName = java.util.Objects.requireNonNull(regionName);
-        this.urban = false;
-    }
-    public String getRegionName() { return regionName; }
-    public String getRoadName() { return org.eqasim.core.components.network_calibration.RegionTable.road(linkCategory); }
-
     @Override
     public boolean equals(Object o) {
         if (this == o) {
@@ -55,7 +44,7 @@ public final class PenaltyGroupKey {
         PenaltyGroupKey that = (PenaltyGroupKey) o;
         return linkCategory == that.linkCategory
                 && urban == that.urban
-                && regionName.equals(that.regionName);
+                && specialRegion == that.specialRegion;
     }
 
     @Override
@@ -64,11 +53,11 @@ public final class PenaltyGroupKey {
         // array or primitive boxing on each routing lookup. Preserve overflow.
         int hash = 31 + linkCategory;
         hash = 31 * hash + Boolean.hashCode(urban);
-        return 31 * hash + regionName.hashCode();
+        return 31 * hash + specialRegion;
     }
 
     @Override
     public String toString() {
-        return getRoadName() + "_" + regionName;
+        return linkCategory + "_" + (urban ? "urban" : "rural") + "_" + specialRegion;
     }
 }

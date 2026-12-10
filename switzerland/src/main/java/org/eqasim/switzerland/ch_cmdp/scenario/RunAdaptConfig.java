@@ -106,6 +106,7 @@ public class RunAdaptConfig {
 		ScoringConfigGroup scoringConfig0 = config.scoring();
 
 		for (String activityType : NEW_ACTIVITY_TYPES) {
+			@SuppressWarnings("deprecation")
 			ActivityParams activityParams = scoringConfig0.getActivityParams(activityType);
 
 			if (activityParams == null) {
@@ -233,6 +234,7 @@ public class RunAdaptConfig {
 		// adapting Scoring config with custom activities
 		if (SwissConfigAdapter.hasCustomActivities) {
 			for (String activityType : SwissConfigAdapter.activityTypes) {
+				@SuppressWarnings("deprecation")
 				ScoringConfigGroup.ActivityParams activityParams = scoringConfig.getActivityParams(activityType);
 
 				if (activityParams == null) {
@@ -261,9 +263,9 @@ public class RunAdaptConfig {
 		// Network calibration
 		NetworkCalibrationConfigGroup netCalibConfig = NetworkCalibrationConfigGroup.getOrCreate(config);
 		if (!SwissConfigAdapter.countsFile.isEmpty()){ netCalibConfig.setCountsFile(SwissConfigAdapter.countsFile);}
-		if (!SwissConfigAdapter.penaltyRegionsFile.isEmpty()){ netCalibConfig.getCostCalibrationConfigGroup().setRegionsFile(SwissConfigAdapter.penaltyRegionsFile);}
+		if (!SwissConfigAdapter.countSpecialRegionPath.isEmpty()){ netCalibConfig.getCostCalibrationConfigGroup().setSpecialRegionPath(SwissConfigAdapter.countSpecialRegionPath);}
 		if (!SwissConfigAdapter.speedsFile.isEmpty()){ netCalibConfig.getFreeSpeedCalibrationConfigGroup().setObservedTripsFile(SwissConfigAdapter.speedsFile);}
-		if (!SwissConfigAdapter.speedRegionsFile.isEmpty()){ netCalibConfig.getFreeSpeedCalibrationConfigGroup().setRegionsFile(SwissConfigAdapter.speedRegionsFile);}
+		if (!SwissConfigAdapter.speedsSpecialRegionPath.isEmpty()){ netCalibConfig.getFreeSpeedCalibrationConfigGroup().setSpecialRegionPath(SwissConfigAdapter.speedsSpecialRegionPath);}
 
 		// walking module
 		WalkConfigGroup walking = ConfigUtils.addOrGetModule(config, WalkConfigGroup.class);

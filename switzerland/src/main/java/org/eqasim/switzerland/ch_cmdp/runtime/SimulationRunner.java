@@ -169,6 +169,7 @@ public final class SimulationRunner {
     }
 
     /** DSim installs its own timetable engine; SBB transit and sampled dwell apply only to QSim. */
+    @SuppressWarnings("deprecation")
     private static void configureTransitEngine(Controler controller, DsimIntegration dsim) {
         if (dsim != null) return;
         controller.addOverridingModule(new SBBTransitModule());

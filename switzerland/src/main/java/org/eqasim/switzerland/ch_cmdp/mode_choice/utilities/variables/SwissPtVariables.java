@@ -51,6 +51,7 @@ public class SwissPtVariables implements BaseVariables  {
      * with another leg (the one of the lowest priority), or else to its own (the one of the highest priority). Ties are
      * broken by the network id, so that the tickets never depend on the order of a hash set.
      */
+    @SuppressWarnings("null")
     public Map<String, List<SwissPtLegVariables>> getPricingStrategy(){
         Map<String, List<SwissPtLegVariables>> groupedByAuthority = new HashMap<>();
         if (this.legVariables.isEmpty()) {

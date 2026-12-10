@@ -7,6 +7,7 @@ import java.util.function.Predicate;
 import java.util.regex.Pattern;
 
 import org.eqasim.core.simulation.mode_choice.utilities.variables.BaseVariables;
+import org.eqasim.switzerland.ch_cmdp.mode_choice.costs.pt.inputs.PtRoutes;
 import org.eqasim.switzerland.ch_cmdp.mode_choice.costs.pt.inputs.Zone;
 
 public class SwissPtLegVariables implements BaseVariables {
@@ -32,6 +33,17 @@ public class SwissPtLegVariables implements BaseVariables {
 
     /** The transit mode of the route (rail, bus, tram...), empty if unknown. */
     public String    mode           = "";
+
+    /**
+     * The GTFS route of the leg: routeId, the id of its transit line (the route_id of the feed), null if unknown; route,
+     * its name, mode and agency from pt_routes.csv (PtRoutes), null without them. The fares by operator, by distance and
+     * by origin and destination are found from them (OperatorFares, DistanceFares, OdFares).
+     */
+    public String          routeId = null;
+    public PtRoutes.Route  route   = null;
+
+    /** The position of each stop of stopIds, as (longitude, latitude) in WGS84: the box of a DistanceFare. */
+    public double[][]      stopLonLat = new double[0][];
 
     /**
      * Whether a stop of the leg is in the area of the Swiss fares, and whether one is outside: the half-fare card only
@@ -105,6 +117,25 @@ public class SwissPtLegVariables implements BaseVariables {
 
     public Map<String, List<Zone>> getZones() {
         return this.zones;
+    }
+
+    /**
+     * A copy of the leg with another SBB tariff distance (km), all else shared: the legs of an operator with a tariff
+     * factor priced with the SBB legs, on their tariff km (SwissPtStageCostCalculator).
+     */
+    public SwissPtLegVariables withSbbDistance(double sbbDistance_km) {
+        SwissPtLegVariables copy = new SwissPtLegVariables(zones, departureTime, arrivalTime, networkDistance,
+                sbbDistance_km, fromNode, toNode, fromNodeName, toNodeName);
+        copy.stopIds = stopIds;
+        copy.stopZones = stopZones;
+        copy.stopDistances_m = stopDistances_m;
+        copy.mode = mode;
+        copy.inSwitzerland = inSwitzerland;
+        copy.abroad = abroad;
+        copy.routeId = routeId;
+        copy.route = route;
+        copy.stopLonLat = stopLonLat;
+        return copy;
     }
 
     @Override

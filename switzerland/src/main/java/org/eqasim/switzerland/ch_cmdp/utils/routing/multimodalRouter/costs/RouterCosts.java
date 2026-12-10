@@ -13,6 +13,7 @@ import org.eqasim.switzerland.ch_cmdp.mode_choice.costs.pt.SwissPtStageCostCalcu
 import org.eqasim.switzerland.ch_cmdp.mode_choice.parameters.SwissCostParameters;
 import org.eqasim.switzerland.ch_cmdp.mode_choice.utilities.predictors.SwissPtRoutePredictor;
 import org.eqasim.switzerland.ch_cmdp.mode_choice.costs.pt.inputs.NetworkOfDistances;
+import org.eqasim.switzerland.ch_cmdp.mode_choice.costs.pt.inputs.PtRoutes;
 import org.eqasim.switzerland.ch_cmdp.mode_choice.costs.pt.inputs.SwissPtPricingInputs;
 import org.eqasim.switzerland.ch_cmdp.mode_choice.costs.pt.inputs.ZonalRegistry;
 import org.matsim.core.config.Config;
@@ -154,9 +155,15 @@ public final class RouterCosts {
         };
     }
 
-    public record PtPricing(ZonalRegistry zones, NetworkOfDistances distances, SwissPtStageCostCalculator calculators) {
+    /** routes, crs: the routes of the feed and the coordinate system of the schedule (SwissPtRoutePredictor). */
+    public record PtPricing(ZonalRegistry zones, NetworkOfDistances distances, SwissPtStageCostCalculator calculators,
+            PtRoutes routes, String crs) {
+        public PtPricing(ZonalRegistry zones, NetworkOfDistances distances, SwissPtStageCostCalculator calculators) {
+            this(zones, distances, calculators, PtRoutes.EMPTY, null);
+        }
+
         public PtPricer pricer(TransitSchedule schedule) {
-            return new PtPricer(new SwissPtRoutePredictor(schedule, zones, distances), schedule, this);
+            return new PtPricer(new SwissPtRoutePredictor(schedule, zones, distances, routes, crs), schedule, this);
         }
     }
 
@@ -171,7 +178,8 @@ public final class RouterCosts {
         try {
             return new PtPricing(SwissPtPricingInputs.readZonalRegistry(config, group),
                     SwissPtPricingInputs.readNetworkOfDistances(config, group),
-                    SwissPtPricingInputs.readCalculator(config, group));
+                    SwissPtPricingInputs.readCalculator(config, group),
+                    SwissPtPricingInputs.readRoutes(config, group), config.global().getCoordinateSystem());
         } catch (Exception e) {
             throw new IllegalArgumentException("Could not load PT pricing inputs: " + e.getMessage(), e);
         }

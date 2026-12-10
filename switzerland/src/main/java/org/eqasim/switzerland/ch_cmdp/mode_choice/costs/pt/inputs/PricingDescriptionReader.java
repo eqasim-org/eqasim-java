@@ -10,19 +10,32 @@ import java.net.URL;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 import org.eqasim.switzerland.ch_cmdp.mode_choice.costs.pt.DefaultDistanceBasedCalculator;
+import org.eqasim.switzerland.ch_cmdp.mode_choice.costs.pt.DistanceFares;
+import org.eqasim.switzerland.ch_cmdp.mode_choice.costs.pt.OdFares;
+import org.eqasim.switzerland.ch_cmdp.mode_choice.costs.pt.OperatorFares;
 import org.eqasim.switzerland.ch_cmdp.mode_choice.costs.pt.PtStageCostCalculator;
 import org.eqasim.switzerland.ch_cmdp.mode_choice.costs.pt.SBBPtStageCostCalculator;
 import org.eqasim.switzerland.ch_cmdp.mode_choice.costs.pt.SwissPtStageCostCalculator;
 import org.eqasim.switzerland.ch_cmdp.mode_choice.costs.pt.ZoneBasedPricing;
 
 
+/**
+ * Reads pricingDescription.xml: the default price by distance, the SBB tariff, the zone networks (authority), and the
+ * fares by operator (operatorFare), by distance (distanceFare) and the fare classes by origin and destination
+ * (odFares), as Pricing._read_description and DistanceFares.read, OdFares.read_classes in eqasim-switzerland.
+ */
 public class PricingDescriptionReader {
+    private static final Logger LOG = LogManager.getLogger(PricingDescriptionReader.class);
 
     public record AuthorityState(boolean inAuthority,
                              boolean inCentralZoneBasedAuthority) {}
@@ -40,6 +53,9 @@ public class PricingDescriptionReader {
         final DefaultDistanceBasedCalculator defaultPricing = new DefaultDistanceBasedCalculator();
         final SBBPtStageCostCalculator sbbPricing = new SBBPtStageCostCalculator();
         final Map<String, ZoneBasedPricing> authorities = new HashMap<>();
+        final List<OperatorFares.OperatorFare> operatorFares = new ArrayList<>();
+        final List<DistanceFares.DistanceFare> distanceFares = new ArrayList<>();
+        final Map<String, OdFares.LineClasses> odClasses = new LinkedHashMap<>();
 
         reader.setContentHandler(new DefaultHandler() {
             private boolean inDefault = false;
@@ -48,18 +64,90 @@ public class PricingDescriptionReader {
             private boolean inCentralZoneBasedAuthority = false;
             private List<double[]> distancePriceBuffer = null;
             private ZoneBasedPricing authorityPricing = null;
+            // the operatorFare, distanceFare or odFares being read, as its attributes and those of its children
+            private String fareElement = null;
+            private Map<String, String> fare = null;
+            private Map<String, OdFares.OdFare> odLine = null;
 
             @Override
             public void startElement(String uri, String localName, String qName, Attributes attributes) {
+                if (fareElement != null || qName.equals("operatorFare") || qName.equals("distanceFare") || qName.equals("odFares")) {
+                    readFareElement(qName, attributes);
+                    return;
+                }
                 inDefault   = readDefaultPricingDescription(uri, localName, qName, attributes, inDefault, defaultPricing);
                 inSBB       = readSbbPricingDescription(uri, localName, qName, attributes, inSBB, sbbPricing);
-                AuthorityState authState = readAuthority(uri, localName, qName, attributes, inAuthority, inCentralZoneBasedAuthority); 
+                AuthorityState authState = readAuthority(uri, localName, qName, attributes, inAuthority, inCentralZoneBasedAuthority);
                 inAuthority = authState.inAuthority;
-                inCentralZoneBasedAuthority = authState.inCentralZoneBasedAuthority;               
+                inCentralZoneBasedAuthority = authState.inCentralZoneBasedAuthority;
+            }
+
+            /**
+             * The elements of an operatorFare, a distanceFare or an odFares (see OperatorFares, DistanceFares, OdFares):
+             * their attributes as "element.attribute", those of the element itself as "attribute".
+             */
+            private void readFareElement(String qName, Attributes attributes) {
+                if (fareElement == null) {
+                    fareElement = qName;
+                    fare = new HashMap<>();
+                    odLine = new LinkedHashMap<>();
+                    for (int i = 0; i < attributes.getLength(); i++) {
+                        fare.put(attributes.getQName(i), attributes.getValue(i));
+                    }
+                    return;
+                }
+                if (fareElement.equals("odFares") && qName.equals("fareClass")) {
+                    String child = attributes.getValue("childPrice");
+                    String ticket = attributes.getValue("ticket");
+                    String id = attributes.getValue("id");
+                    odLine.put(id, new OdFares.OdFare(id, ticket != null ? ticket : fare.get("ticket"),
+                            Double.parseDouble(attributes.getValue("price")),
+                            child == null || child.isBlank() ? Double.NaN : Double.parseDouble(child)));
+                    return;
+                }
+                for (int i = 0; i < attributes.getLength(); i++) {
+                    fare.put(qName + "." + attributes.getQName(i), attributes.getValue(i));
+                }
+            }
+
+            private void endFareElement() {
+                switch (fareElement) {
+                    case "operatorFare" -> operatorFares.add(new OperatorFares.OperatorFare(fare.get("name"),
+                            names(fare.get("appliesTo.agencies")), pattern(fare.get("appliesTo.routes")),
+                            Double.parseDouble(fare.get("tariffKmFactor.value"))));
+                    case "distanceFare" -> {
+                        String name = fare.get("name");
+                        String box = fare.get("appliesTo.box");
+                        String ticket = fare.get("ticket");
+                        distanceFares.add(new DistanceFares.DistanceFare(name, ticket != null ? ticket : name,
+                                Double.parseDouble(fare.get("flatRatePrice.value")),
+                                Double.parseDouble(fare.get("pricePerKM.value")),
+                                number(fare.get("power2Factor.value"), 0.0),
+                                number(fare.get("maximumDistance.value"), Double.POSITIVE_INFINITY),
+                                pattern(fare.get("appliesTo.routes")), fare.get("appliesTo.mode"),
+                                names(fare.get("appliesTo.agencies")),
+                                box == null || box.isBlank() ? null
+                                        : Arrays.stream(box.split(",")).map(String::trim).mapToDouble(Double::parseDouble).toArray(),
+                                (int) number(fare.get("childPrice.age_max"), -1),
+                                number(fare.get("childPrice.factor"), 1.0)));
+                    }
+                    case "odFares" -> odClasses.put(fare.get("line"), new OdFares.LineClasses(
+                            (int) number(fare.get("childAgeMax"), -1), Map.copyOf(odLine)));
+                    default -> throw new IllegalStateException(fareElement);
+                }
+                fareElement = null;
+                fare = null;
+                odLine = null;
             }
 
             @Override
             public void endElement(String uri, String localName, String qName) {
+                if (fareElement != null) {
+                    if (qName.equals(fareElement)) {
+                        endFareElement();
+                    }
+                    return;
+                }
                 if (qName.equals("distanceBasedDefault")) {
                     inDefault = false;
                     //System.out.println("    Parsed default pricing");
@@ -254,6 +342,32 @@ public class PricingDescriptionReader {
 
         SwissPtStageCostCalculator newSwissPtStageCostCalculator = new SwissPtStageCostCalculator(calculators);
 
+        // the fares by operator, by distance and the classes of the fares by origin and destination (their stops and
+        // pairs are read from od_stops.csv and od_fares.csv: SwissPtPricingInputs)
+        defaultPricing.setOperatorFares(new OperatorFares(operatorFares), sbbPricing);
+        newSwissPtStageCostCalculator.setDistanceFares(distanceFares.isEmpty() ? null : new DistanceFares(distanceFares));
+        newSwissPtStageCostCalculator.setOdFareClasses(odClasses);
+        if (!operatorFares.isEmpty() || !distanceFares.isEmpty() || !odClasses.isEmpty()) {
+            LOG.info("Pricing description: {} operator fares, {} fares by distance ({}), {} lines priced by origin and destination",
+                    operatorFares.size(), distanceFares.size(),
+                    distanceFares.stream().map(DistanceFares.DistanceFare::name).collect(Collectors.joining(", ")), odClasses.size());
+        }
+
         return newSwissPtStageCostCalculator;
+    }
+
+    /** The names of a list separated by ";" (the agencies of appliesTo), without the empty ones. */
+    private static Set<String> names(String text) {
+        return text == null ? Set.of()
+                : Arrays.stream(text.split(";")).map(String::trim).filter(s -> !s.isEmpty()).collect(Collectors.toUnmodifiableSet());
+    }
+
+    /** The regular expression of a text (the routes of appliesTo), or null if none. */
+    private static Pattern pattern(String text) {
+        return text == null || text.isEmpty() ? null : Pattern.compile(text);
+    }
+
+    private static double number(String text, double otherwise) {
+        return text == null || text.isBlank() ? otherwise : Double.parseDouble(text.trim());
     }
 }

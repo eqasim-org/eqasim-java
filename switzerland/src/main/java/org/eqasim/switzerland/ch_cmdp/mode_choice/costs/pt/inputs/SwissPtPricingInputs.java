@@ -4,8 +4,15 @@ import java.io.File;
 import java.io.IOException;
 import java.net.URISyntaxException;
 import java.net.URL;
+import java.util.ArrayList;
 import java.util.Collection;
+import java.util.List;
+import java.util.Map;
 
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+
+import org.eqasim.switzerland.ch_cmdp.mode_choice.costs.pt.OdFares;
 import org.eqasim.switzerland.ch_cmdp.mode_choice.costs.pt.SwissPtPricingConfigGroup;
 import org.eqasim.switzerland.ch_cmdp.mode_choice.costs.pt.SwissPtStageCostCalculator;
 import org.matsim.core.config.Config;
@@ -18,6 +25,7 @@ import com.opencsv.exceptions.CsvValidationException;
  * (RunComputeTransitPrices, the multimodal router): every path is relative to the config file.
  */
 public final class SwissPtPricingInputs {
+    private static final Logger LOG = LogManager.getLogger(SwissPtPricingInputs.class);
     /**
      * The pricing description bundled with eqasim, used when the config has no pricingDescriptionPath: a copy of the
      * one eqasim-switzerland passes to MATSim (data_path/pt_pricing/output/pricingDescription.xml), to keep in sync.
@@ -81,7 +89,48 @@ public final class SwissPtPricingInputs {
                 ? PricingDescriptionReader.readPriceDescription(url(config, group.getPricingDescriptionPath()))
                 : readDefaultCalculator();
         calculator.setLemanPass(LemanPassReader.read(group, config.getContext()));
+        calculator.setOdFares(readOdFares(config, group, calculator.getOdFareClasses()));
         return calculator;
+    }
+
+    /**
+     * The lines priced by origin and destination: their fare classes (odFares of the pricing description) with the
+     * labels of their stops (odStopsPath) and the classes of the pairs of labels (odFaresPath); null without the two
+     * files or without classes (as OdFares.load in eqasim-switzerland).
+     */
+    public static OdFares readOdFares(Config config, SwissPtPricingConfigGroup group,
+            Map<String, OdFares.LineClasses> classes) throws IOException {
+        boolean stops = SwissPtPricingConfigGroup.isSet(group.getOdStopsPath());
+        boolean fares = SwissPtPricingConfigGroup.isSet(group.getOdFaresPath());
+        if (stops != fares) {
+            throw new IllegalArgumentException(SwissPtPricingConfigGroup.GROUP_NAME + ": odStopsPath and odFaresPath must be given together");
+        }
+        if (!stops) {
+            if (!classes.isEmpty()) {
+                LOG.warn("The pricing description prices {} lines by origin and destination, but odStopsPath and odFaresPath are not set: they are priced as usual", classes.size());
+            }
+            return null;
+        }
+        if (classes.isEmpty()) {
+            return null;
+        }
+        List<String[]> stopRows = new ArrayList<>();
+        CsvTable.read(url(config, group.getOdStopsPath()), OdFares.STOPS_COLUMNS,
+                row -> stopRows.add(new String[] { row.get("route_id"), row.get("line"), row.get("stop_id"), row.get("label") }));
+        List<String[]> pairRows = new ArrayList<>();
+        CsvTable.read(url(config, group.getOdFaresPath()), OdFares.FARES_COLUMNS,
+                row -> pairRows.add(new String[] { row.get("line"), row.get("from_label"), row.get("to_label"), row.get("fare_class") }));
+        LOG.info("Lines priced by origin and destination: {} lines, {} stops, {} pairs of labels", classes.size(),
+                stopRows.size(), pairRows.size());
+        return new OdFares(classes, stopRows, pairRows);
+    }
+
+    /** The routes of the feed (ptRoutesPath), or PtRoutes.EMPTY without the path. */
+    public static PtRoutes readRoutes(Config config, SwissPtPricingConfigGroup group) throws IOException {
+        if (!SwissPtPricingConfigGroup.isSet(group.getPtRoutesPath())) {
+            return PtRoutes.EMPTY;
+        }
+        return PtRoutes.read(url(config, group.getPtRoutesPath()));
     }
 
     /**

@@ -12,12 +12,11 @@ import java.util.Objects;
 import java.util.stream.Collectors;
 
 import org.eqasim.core.simulation.mode_choice.utilities.variables.PersonVariables;
-import org.eqasim.switzerland.ch_cmdp.mode_choice.costs.pt.SwissPtPricingConfigGroup;
-import org.eqasim.switzerland.ch_cmdp.mode_choice.costs.pt.SwissPtStageCostCalculator;
 import org.eqasim.switzerland.ch_cmdp.mode_choice.utilities.predictors.SwissPtRoutePredictor;
 import org.eqasim.switzerland.ch_cmdp.mode_choice.utilities.variables.SwissPtLegVariables;
 import org.eqasim.switzerland.ch_cmdp.mode_choice.utilities.variables.SwissPtVariables;
 import org.eqasim.switzerland.ch_cmdp.mode_choice.costs.pt.inputs.NetworkOfDistances;
+import org.eqasim.switzerland.ch_cmdp.mode_choice.costs.pt.inputs.PtRoutes;
 import org.eqasim.switzerland.ch_cmdp.mode_choice.costs.pt.inputs.SwissPtPricingInputs;
 import org.eqasim.switzerland.ch_cmdp.mode_choice.costs.pt.inputs.ZonalRegistry;
 import org.matsim.api.core.v01.Coord;
@@ -70,6 +69,8 @@ public class RunComputeTransitPrices {
         public final int age;
         /** The zones of the regional subscription (RegionalSubscriptionProducts, e.g. ZVV:110,121); empty: none. */
         public final String regionalSubscriptionProducts;
+        /** The line subscriptions (LineSubscriptionProducts, e.g. Y02:TANINGES|ANNEMASSE); empty: none. */
+        public String lineSubscriptionProducts = "";
 
         public CSVRequest(
             String ID,
@@ -128,6 +129,11 @@ public class RunComputeTransitPrices {
             this.regionalSubscriptionProducts = regionalSubscriptionProducts == null ? "" : regionalSubscriptionProducts;
         }
 
+        /** The line subscriptions (the French subscriptions of a coach line or a TER stretch). */
+        public LineSubscription lineSubscription() {
+            return LineSubscription.parse(lineSubscriptionProducts);
+        }
+
         /** The zones of the regional subscription: only with a Verbundabo (or Streckenabo). */
         public RegionalSubscription subscription() {
             return hasVerbundAbo || hasStreckenAbo ? RegionalSubscription.parse(regionalSubscriptionProducts) : RegionalSubscription.NONE;
@@ -178,6 +184,8 @@ public class RunComputeTransitPrices {
                     int age = Integer.parseInt(row[colIndex.get("age")]);
                     Integer zonesColumn = colIndex.get(RegionalSubscription.ATTRIBUTE);
                     String subscriptionZones = zonesColumn != null && zonesColumn < row.length ? row[zonesColumn] : "";
+                    Integer linesColumn = colIndex.get(LineSubscription.ATTRIBUTE);
+                    String subscriptionLines = linesColumn != null && linesColumn < row.length ? row[linesColumn] : "";
 
                     // 5. Create request
                     CSVRequest request = new CSVRequest(theID,
@@ -187,6 +195,7 @@ public class RunComputeTransitPrices {
                             hasStreckenAbo, hasGleis7Abo, hasJuniorAbo,
                             age, subscriptionZones
                     );
+                    request.lineSubscriptionProducts = subscriptionLines;
                 
                     requests.put(id++, request);
                 }
@@ -406,6 +415,8 @@ public class RunComputeTransitPrices {
         // A regional subscription covers its zones (RegionalSubscriptionProducts): only the rest of the trip is paid.
         // The GA covers Switzerland (SwissPtTripCost.withGeneralSubscription): only the parts abroad are paid
         List<SwissPtLegVariables> paid = ptRoutePredictor.uncoveredLegs(ptVariables, request.subscription());
+        paid = SwissPtTripCost.withLineSubscription(ptVariables.legVariables, paid, request.lineSubscription(),
+                ptRoutePredictor, swissPtStageCostCalculator);
         if (request.hasGA) {
             paid = SwissPtTripCost.withGeneralSubscription(paid, ptRoutePredictor);
         }
@@ -461,6 +472,8 @@ public class RunComputeTransitPrices {
         ZonalRegistry zonalRegistry = SwissPtPricingInputs.readZonalRegistry(config, ptPricingConfig);
         SwissPtStageCostCalculator swissPtStageCostCalculator = SwissPtPricingInputs.readCalculator(config, ptPricingConfig);
         NetworkOfDistances sbbNetwork = SwissPtPricingInputs.readNetworkOfDistances(config, ptPricingConfig);
+        PtRoutes ptRoutes = SwissPtPricingInputs.readRoutes(config, ptPricingConfig);
+        String crs = config.global().getCoordinateSystem();
 
         Network network = scenario.getNetwork();
         TransitSchedule transitSchedule = scenario.getTransitSchedule();
@@ -472,7 +485,7 @@ public class RunComputeTransitPrices {
 				scenario.getTransitVehicles(), srrStaticConfig, network, occupancyData);
 
         ThreadLocal<SwissRailRaptor> threadLocalRouter                       = ThreadLocal.withInitial(() -> createRouter(srrData, config));
-        ThreadLocal<SwissPtRoutePredictor> threadLocalPtRoutePredictor       = ThreadLocal.withInitial(() -> new SwissPtRoutePredictor(transitSchedule, zonalRegistry, sbbNetwork)); 
+        ThreadLocal<SwissPtRoutePredictor> threadLocalPtRoutePredictor       = ThreadLocal.withInitial(() -> new SwissPtRoutePredictor(transitSchedule, zonalRegistry, sbbNetwork, ptRoutes, crs));
         ThreadLocal<SwissPtStageCostCalculator> threadLocalPtStageCalculator = ThreadLocal.withInitial(() -> swissPtStageCostCalculator); 
 
         CSVRequestReader csvRequestReader = new RunComputeTransitPrices.CSVRequestReader(cmd.getOptionStrict("requests-path"));

@@ -59,12 +59,22 @@ public class SBBPtStageCostCalculator implements PtStageCostCalculator {
 
     public double calculatePrice(String authority, List<SwissPtLegVariables> legs, boolean hasHalbtax, PersonVariables personVariables){
         double distance = 0;
-        double price    = 0;
 
         for (SwissPtLegVariables leg : legs){
             distance = distance + leg.getSbbDistance();
         }
 
+        return tariffPrice(distance, hasHalbtax);
+    }
+
+    /**
+     * The price of the SBB distance tariff for a tariff distance in km (tariff_price in eqasim-switzerland,
+     * utils/gtfs_router/pricing.py): the distance rounded up by steps, each km at the price of its band, rounded up,
+     * halved with the half fare, never below the minimum. Also for the legs of an operator with a tariff factor
+     * (OperatorFares): their km times the factor.
+     */
+    public double tariffPrice(double distance, boolean hasHalbtax) {
+        double price = 0;
         double roundedDistance = SBBDistanceRounding(distance);
 
         for (double[] bracket : this.distancesAndPrices) {

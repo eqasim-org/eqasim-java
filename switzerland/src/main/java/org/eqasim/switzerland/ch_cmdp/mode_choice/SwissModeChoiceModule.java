@@ -25,6 +25,7 @@ import org.eqasim.switzerland.ch_cmdp.mode_choice.constraints.RemoteWalkConstrai
 import org.eqasim.switzerland.ch_cmdp.mode_choice.costs.pt.SwissPtStageCostCalculator;
 import org.eqasim.switzerland.ch_cmdp.mode_choice.utilities.predictors.*;
 import org.eqasim.switzerland.ch_cmdp.mode_choice.costs.pt.inputs.NetworkOfDistances;
+import org.eqasim.switzerland.ch_cmdp.mode_choice.costs.pt.inputs.PtRoutes;
 import org.eqasim.switzerland.ch_cmdp.mode_choice.costs.pt.inputs.SwissPtPricingInputs;
 import org.eqasim.switzerland.ch_cmdp.mode_choice.costs.pt.inputs.ZonalRegistry;
 import org.eqasim.switzerland.ch_cmdp.mode_choice.costs.SwissCarCostModel;
@@ -57,7 +58,7 @@ public class SwissModeChoiceModule extends AbstractEqasimExtension {
 
 	static public final String CAR_COST_MODEL_NAME = "SwissCarCostModel";
 	static public final String CAR_WEISS_COST_MODEL_NAME = "SwissWeissCarCostModel";
-	static public final String PT_COST_MODEL_NAME = "SwissPtCostModel";//"SwissDetailedPtCostModel";
+	static public final String PT_COST_MODEL_NAME = "SwissPtCostModel";
 
 	static public final String MODE_AVAILABILITY_NAME = "SwissDetailedModeAvailability";
 	static public final String CAR_ESTIMATOR_NAME = "SwissDetailedCarEstimator";
@@ -272,6 +273,13 @@ public class SwissModeChoiceModule extends AbstractEqasimExtension {
 	@Singleton
 	public NetworkOfDistances provideNetworkOfDistances(Config mainConfig) throws IOException, CsvValidationException {
 		return SwissPtPricingInputs.readNetworkOfDistances(mainConfig, SwissPtPricingConfigGroup.getOrCreate(getConfig()));
+	}
+
+	// The routes of the feed, for the fares by operator and by distance (empty without ptRoutesPath).
+	@Provides
+	@Singleton
+	public PtRoutes providePtRoutes(Config mainConfig) throws IOException {
+		return SwissPtPricingInputs.readRoutes(mainConfig, SwissPtPricingConfigGroup.getOrCreate(getConfig()));
 	}
 
 	// Pricing parameters are fixed after parsing; calculations keep per-trip state local.

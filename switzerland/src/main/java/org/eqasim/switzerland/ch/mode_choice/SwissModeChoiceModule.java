@@ -28,6 +28,7 @@ import org.eqasim.switzerland.ch.mode_choice.utilities.estimators.SwissZeroUtili
 import org.eqasim.switzerland.ch.mode_choice.utilities.predictors.SwissPersonPredictor;
 import org.eqasim.switzerland.ch_cmdp.mode_choice.utilities.predictors.SwissPtRoutePredictor;
 import org.eqasim.switzerland.ch_cmdp.mode_choice.costs.pt.inputs.NetworkOfDistances;
+import org.eqasim.switzerland.ch_cmdp.mode_choice.costs.pt.inputs.PtRoutes;
 import org.eqasim.switzerland.ch_cmdp.mode_choice.costs.pt.inputs.SwissPtPricingInputs;
 import org.eqasim.switzerland.ch_cmdp.mode_choice.costs.pt.inputs.ZonalRegistry;
 import org.eqasim.switzerland.ch_cmdp.mode_choice.constraints.RemoteWalkConstraint;
@@ -159,6 +160,13 @@ public class SwissModeChoiceModule extends AbstractEqasimExtension {
 	@Singleton
 	public NetworkOfDistances provideNetworkOfDistances(Config mainConfig) throws IOException, CsvValidationException {
 		return SwissPtPricingInputs.readNetworkOfDistances(mainConfig, SwissPtPricingConfigGroup.getOrCreate(mainConfig));
+	}
+
+	// The routes of the feed, for the fares by operator and by distance (empty without ptRoutesPath).
+	@Provides
+	@Singleton
+	public PtRoutes providePtRoutes(Config mainConfig) throws IOException {
+		return SwissPtPricingInputs.readRoutes(mainConfig, SwissPtPricingConfigGroup.getOrCreate(mainConfig));
 	}
 
 	@Provides

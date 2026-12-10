@@ -180,6 +180,7 @@ final class RustRouterInstallation {
                                 directory.resolve("installation.lock"),
                                 StandardOpenOption.CREATE,
                                 StandardOpenOption.WRITE);
+                @SuppressWarnings("unused")
                 var lock = channel.lock()) {
             Path checksum = directory.resolve("installed.sha256");
             if (settings.sourceDirectory.isBlank() && Files.isRegularFile(checksum)) {
@@ -482,6 +483,7 @@ final class RustRouterInstallation {
                 StandardCopyOption.REPLACE_EXISTING);
     }
 
+    @SuppressWarnings("null")
     static void run(List<String> command, Path directory, Path log) throws Exception {
         var builder =
                 new ProcessBuilder(command)

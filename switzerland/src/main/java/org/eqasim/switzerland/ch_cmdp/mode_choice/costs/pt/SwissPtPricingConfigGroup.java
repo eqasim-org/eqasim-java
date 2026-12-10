@@ -10,8 +10,9 @@ import org.matsim.core.config.ReflectiveConfigGroup;
 
 /**
  * The inputs of the Swiss PT fares, in the ptPricing module: the zones of the stops, the SBB distances, the fares of
- * the networks and, optionally, the Léman Pass single tickets. The paths are relative to the config file. Without the
- * Léman Pass paths (or with empty values), there is no Léman Pass.
+ * the networks and, optionally, the Léman Pass single tickets, the stops and pairs of the lines priced by origin and
+ * destination, and the routes of the feed (for the fares by operator and by distance). The paths are relative to the
+ * config file. Without an optional path (or with an empty value), its fares are not used.
  *
  * The configs written before the module was renamed call it ptZones: getOrCreate (called by the configurators when
  * they update the config) moves such a module into ptPricing, with a warning.
@@ -29,12 +30,18 @@ public class SwissPtPricingConfigGroup extends ReflectiveConfigGroup{
     private final static String PRICING_DESC_PATH      = "pricingDescriptionPath";
     private final static String LEMAN_PASS_PRODUCTS    = "lemanPassProductsPath";
     private final static String LEMAN_PASS_STATIONS    = "lemanPassStationsPath";
+    private final static String OD_STOPS_PATH          = "odStopsPath";
+    private final static String OD_FARES_PATH          = "odFaresPath";
+    private final static String PT_ROUTES_PATH         = "ptRoutesPath";
 
     private String zone_path = null;
     private String sbb_dist_path = null;
     private String pricing_desc_path = null;
     private String leman_pass_products_path = null;
     private String leman_pass_stations_path = null;
+    private String od_stops_path = null;
+    private String od_fares_path = null;
+    private String pt_routes_path = null;
 
     public SwissPtPricingConfigGroup() {
         super(GROUP_NAME);
@@ -46,6 +53,9 @@ public class SwissPtPricingConfigGroup extends ReflectiveConfigGroup{
 		map.put(PRICING_DESC_PATH, "Optional: the fares of the networks. Empty: the pricing description bundled with eqasim.");
 		map.put(LEMAN_PASS_PRODUCTS, "Optional: the Léman Pass single tickets (lemanpass_products.csv of eqasim-switzerland). Empty: no Léman Pass.");
 		map.put(LEMAN_PASS_STATIONS, "Optional: the rail stops of the Léman Pass stations (lemanpass_stations.csv), needed with " + LEMAN_PASS_PRODUCTS + ".");
+		map.put(OD_STOPS_PATH, "Optional: the labels of the stops of the lines priced by origin and destination (od_stops.csv of eqasim-switzerland), with " + OD_FARES_PATH + " and the odFares of the pricing description. Empty: none.");
+		map.put(OD_FARES_PATH, "Optional: the fare class of each pair of labels of those lines (od_fares.csv), needed with " + OD_STOPS_PATH + ".");
+		map.put(PT_ROUTES_PATH, "Optional: the name, mode and agency of each route of the feed (pt_routes.csv), for the fares by operator (operatorFare) and by distance (distanceFare) of the pricing description. Empty: these fares are not used.");
 		return map;
 	}
 
@@ -74,6 +84,36 @@ public class SwissPtPricingConfigGroup extends ReflectiveConfigGroup{
     @StringGetter(LEMAN_PASS_STATIONS)
 	public String getLemanPassStationsPath() {
 		return this.leman_pass_stations_path;
+	}
+
+    @StringGetter(OD_STOPS_PATH)
+	public String getOdStopsPath() {
+		return this.od_stops_path;
+	}
+
+    @StringGetter(OD_FARES_PATH)
+	public String getOdFaresPath() {
+		return this.od_fares_path;
+	}
+
+    @StringGetter(PT_ROUTES_PATH)
+	public String getPtRoutesPath() {
+		return this.pt_routes_path;
+	}
+
+    @StringSetter(OD_STOPS_PATH)
+	public void setOdStopsPath(String path) {
+		this.od_stops_path = orNull(path);
+	}
+
+    @StringSetter(OD_FARES_PATH)
+	public void setOdFaresPath(String path) {
+		this.od_fares_path = orNull(path);
+	}
+
+    @StringSetter(PT_ROUTES_PATH)
+	public void setPtRoutesPath(String path) {
+		this.pt_routes_path = orNull(path);
 	}
 
     @StringSetter(ZONE_PATH)
