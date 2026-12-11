@@ -10,6 +10,9 @@ import org.eqasim.core.components.routing.speedy.MemoryEfficientSpeedyALTFactory
 import org.eqasim.core.components.traffic.CrossingPenalty;
 import org.eqasim.core.components.traffic.bike.*;
 import org.eqasim.switzerland.ch_cmdp.routing.MissingTripRouting;
+import org.eqasim.switzerland.ch_cmdp.routing.precomputed.PrecomputedBikeRoutes;
+import org.eqasim.switzerland.ch_cmdp.routing.precomputed.PrecomputedRoutes;
+import org.eqasim.switzerland.ch_cmdp.routing.bike.BikeConfigGroup;
 import org.matsim.api.core.v01.Scenario;
 import org.matsim.api.core.v01.Id;
 import org.matsim.api.core.v01.TransportMode;
@@ -42,6 +45,9 @@ final class ExportBikeRouting {
         var logger = LogManager.getLogger(ExportBikeRouting.class);
         logger.info("Preparing missing bike network routes before final scenario export");
         var injector = services.get();
+        // Final export uses the restored road network, so never reuse paths on DSim's temporary bike layer.
+        var precomputed = BikeConfigGroup.usesFile(target)
+                ? new PrecomputedBikeRoutes(injector.getInstance(PrecomputedRoutes.class)) : null;
         prepareBikeVehicles(source);
         // Build only the bike routing graph, after the temporary layer and archived attributes are restored.
         var network = new SingleModeNetworksCache(source.getNetwork(), target.network())
@@ -68,7 +74,9 @@ final class ExportBikeRouting {
                 bike = DefaultRoutingModules.createAccessEgressNetworkRouter(TransportMode.bike, path, view,
                         network, walk, time, injector.getInstance(MultimodalLinkChooser.class));
             }
-            var router = new TripRouter.Builder(target).setRoutingModule(TransportMode.bike, bike).build();
+            var delegate = bike;
+            var router = new TripRouter.Builder(target).setRoutingModule(TransportMode.bike,
+                    precomputed == null ? bike : precomputed.wrap(() -> delegate)).build();
             return new MissingTripRouting.Worker(view, router, time);
         });
         logger.info("Prepared final bike routes in {} seconds", (System.nanoTime() - started) / 1e9);

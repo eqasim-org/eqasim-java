@@ -578,7 +578,7 @@ public class TestMultiModeRouterCosts {
         Path network = network();
         Config config = transitConfig();
         var nativeConfig = ConfigUtils.addOrGetModule(config,
-                org.eqasim.switzerland.ch_cmdp.rustRouting.RustRoutingConfigGroup.class);
+                org.eqasim.switzerland.ch_cmdp.routing.rustRouting.RustRoutingConfigGroup.class);
         nativeConfig.libraryPath = library;
         nativeConfig.autoInstall = false;
         Path input = write("native-pt.csv", HEADER + "native,500,0,1500,0,pt\n");

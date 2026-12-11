@@ -1,6 +1,10 @@
 package org.eqasim.switzerland.ch_cmdp.runtime;
 
 import java.io.IOException;
+import org.eqasim.switzerland.ch_cmdp.routing.ActiveModeRouting;
+import org.eqasim.switzerland.ch_cmdp.routing.RoutingFilePaths;
+import org.eqasim.switzerland.ch_cmdp.routing.bike.BikeConfigGroup;
+import org.eqasim.switzerland.ch_cmdp.routing.precomputed.PrecomputedDataModule;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.util.*;
@@ -43,6 +47,7 @@ public final class SimulationRuntime implements ShutdownListener {
     }
 
     public SimulationRuntime(Config config, DsimIntegration dsim, boolean teleportBike) {
+        ActiveModeRouting.prepareConfig(config);
         this.config = config; this.dsim = dsim; this.teleportBike = teleportBike;
         config.getModules().forEach((name, group) -> original.put(name, new LinkedHashMap<>(group.getParams())));
         originalBike = copyBikeParameters(config);
@@ -67,18 +72,7 @@ public final class SimulationRuntime implements ShutdownListener {
 
     /** Teleport bikes without editing the network or disturbing other teleportation modes. */
     private void configureBikeTeleportation() {
-        var modes = new LinkedHashSet<>(config.qsim().getMainModes()); modes.remove(TransportMode.bike);
-        config.qsim().setMainModes(modes);
-        modes = new LinkedHashSet<>(config.routing().getNetworkModes()); modes.remove(TransportMode.bike);
-        config.routing().setNetworkModes(modes);
-        modes = new LinkedHashSet<>(config.travelTimeCalculator().getAnalyzedModes()); modes.remove(TransportMode.bike);
-        config.travelTimeCalculator().setAnalyzedModes(modes);
-        var teleported = config.routing().getTeleportedModeParams();
-        teleported.remove(TransportMode.bike);
-        config.routing().clearTeleportedModeParams();
-        teleported.values().forEach(config.routing()::addTeleportedModeParams);
-        var params = config.routing().getOrCreateModeRoutingParams(TransportMode.bike);
-        params.setTeleportedModeSpeed(4.0); params.setBeelineDistanceFactor(1.4);
+        ActiveModeRouting.teleportBike(config);
     }
 
     /** Retain only the original bicycle routing parameters, leaving other modes outside our restoration scope. */
@@ -136,7 +130,8 @@ public final class SimulationRuntime implements ShutdownListener {
         restoreAttributes();
         restoreBikeNetwork();
         restoreVehicleCapacities();
-        if (dsim != null || teleportBike) export = exportConfig();
+        if (dsim != null || teleportBike || PrecomputedDataModule.usesWalkFile(config) || BikeConfigGroup.usesFile(config))
+            export = exportConfig();
         prepareBikeRoutesForExport();
         restored = true;
     }
@@ -174,8 +169,9 @@ public final class SimulationRuntime implements ShutdownListener {
     private void writeExportConfig(Controler controller) {
         if (export == null) return;
         var io = controller.getInjector().getInstance(OutputDirectoryHierarchy.class);
-        new ConfigWriter(export).write(io.getOutputFilename(Controler.DefaultFiles.config,
-                ControllerConfigGroup.CompressionType.none));
+        var outputConfig = io.getOutputFilename(Controler.DefaultFiles.config, ControllerConfigGroup.CompressionType.none);
+        RoutingFilePaths.relocate(export, java.nio.file.Path.of(outputConfig));
+        new ConfigWriter(export).write(outputConfig);
         new ConfigWriter(export, ConfigWriter.Verbosity.minimal).write(io.getOutputFilename(
                 Controler.DefaultFiles.configReduced, ControllerConfigGroup.CompressionType.none));
     }

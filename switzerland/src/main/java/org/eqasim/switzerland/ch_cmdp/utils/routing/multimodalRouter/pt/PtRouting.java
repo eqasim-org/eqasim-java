@@ -4,7 +4,7 @@ import java.util.List;
 import java.util.function.Function;
 import org.eqasim.core.components.headway.HeadwayCalculator;
 import org.eqasim.core.components.raptor.*;
-import org.eqasim.switzerland.ch_cmdp.rustRouting.*;
+import org.eqasim.switzerland.ch_cmdp.routing.rustRouting.*;
 import org.matsim.api.core.v01.Scenario;
 import org.matsim.api.core.v01.network.Network;
 import org.matsim.api.core.v01.population.PlanElement;

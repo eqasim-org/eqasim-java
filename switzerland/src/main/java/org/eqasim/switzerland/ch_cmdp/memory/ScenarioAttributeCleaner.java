@@ -52,9 +52,9 @@ public final class ScenarioAttributeCleaner {
     // Destination utility inputs and MATSim time-allocation mutation.
     private static final Set<String> ACTIVITY = Set.of(
             "municipalityType", "municipalityId", "employeeDensity", "companiesDensity",
-            "populationDensity", "ovgk", "headway_min", "initialEndTime");
+            "populationDensity", "ovgk", "headway_min", "initialEndTime", "trip_id");
     private static final Set<String> LEG = Set.of(
-            "routingMode", "enterVehicleTime", "vehicleId", "accessId", "currentSegmentType");
+            "routingMode", "enterVehicleTime", "vehicleId", "accessId", "currentSegmentType", "precomputedRouting");
     // LinkCategorizer, IntersectionGroups, delay models, tolls and MATSim routing.
     private static final Set<String> LINK = Set.of(
             "osm:way:highway", "osm:way:name", "municipalityType", "speedFactor", "penalty", "city_center_score",

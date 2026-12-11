@@ -7,7 +7,11 @@ import com.google.inject.Injector;
 import java.util.List;
 import java.util.Set;
 import org.eqasim.core.components.traffic.CrossingPenalty;
+import org.eqasim.switzerland.ch_cmdp.routing.precomputed.PrecomputedRoutes;
+import org.eqasim.switzerland.ch_cmdp.routing.bike.BikeConfigGroup;
+import org.junit.Rule;
 import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
 import org.matsim.api.core.v01.Coord;
 import org.matsim.api.core.v01.Id;
 import org.matsim.core.config.ConfigUtils;
@@ -20,7 +24,10 @@ import org.matsim.core.router.*;
 import org.matsim.core.scenario.ScenarioUtils;
 
 public class TestExportBikeRouting {
-    @Test public void routesOnlyMissingBikeTripsWithAndWithoutAccessEgress() {
+    @Rule public TemporaryFolder temporary = new TemporaryFolder();
+
+    @Test public void routesOnlyMissingBikeTripsWithAndWithoutAccessEgress() throws Exception {
+        for (boolean precomputed : List.of(false, true))
         for (var access : List.of(AccessEgressType.none, AccessEgressType.accessEgressModeToLink)) {
             var live = ConfigUtils.createConfig();
             live.routing().setNetworkModes(Set.of("car"));
@@ -68,6 +75,19 @@ public class TestExportBikeRouting {
             when(services.getProvider(TripRouter.class)).thenReturn(() -> new TripRouter.Builder(target)
                     .setRoutingModule("walk", DefaultRoutingModules.createTeleportationRouter("walk", scenario,
                             target.routing().getTeleportedModeParams().get("walk"))).build());
+            if (precomputed) {
+                mid.setFacilityId(Id.create("mid", org.matsim.facilities.ActivityFacility.class));
+                end.setFacilityId(Id.create("end", org.matsim.facilities.ActivityFacility.class));
+                var file = temporary.newFile().toPath();
+                java.nio.file.Files.writeString(file,
+                        "person_id,trip_id,origin_facility_id,destination_facility_id,distance_m,travel_time_s\np,1,mid,end,999,333\n");
+                for (var config : List.of(live, target)) {
+                    var settings = ConfigUtils.addOrGetModule(config, BikeConfigGroup.class);
+                    settings.setType(BikeConfigGroup.Type.precomputed); settings.getPrecomputed().setRouted(true);
+                    settings.getPrecomputed().setFile(file.toString());
+                }
+                when(services.getInstance(PrecomputedRoutes.class)).thenReturn(new PrecomputedRoutes(scenario));
+            }
             ExportBikeRouting.run(scenario, target, () -> services);
             assertSame(car, plan.getPlanElements().get(1)); assertSame(carRoute, car.getRoute());
             var routed = TripStructureUtils.getLegs(plan).stream().filter(leg -> leg.getMode().equals("bike")).toList();
@@ -75,6 +95,11 @@ public class TestExportBikeRouting {
             assertTrue(routed.getFirst().getRoute() instanceof NetworkRoute);
             var route = (NetworkRoute) routed.getFirst().getRoute();
             assertEquals(List.of(Id.createLinkId("l1")), route.getLinkIds());
+            if (precomputed) {
+                var legs = TripStructureUtils.getTrips(plan).get(1).getLegsOnly();
+                assertEquals(333, legs.stream().mapToDouble(leg -> leg.getTravelTime().seconds()).sum(), 0);
+                assertEquals(999, legs.stream().mapToDouble(leg -> leg.getRoute().getDistance()).sum(), 0);
+            }
             assertTrue(routed.getFirst().getTravelTime().seconds() > 0);
             assertNotNull(scenario.getVehicles().getVehicles().get(route.getVehicleId()));
             assertEquals(Id.createVehicleId("existing-car"),

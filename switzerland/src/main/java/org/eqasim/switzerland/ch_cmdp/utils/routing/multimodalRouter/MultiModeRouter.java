@@ -36,9 +36,9 @@ import org.eqasim.core.scenario.cutter.network.RoadNetwork;
 import org.eqasim.core.scenario.routing.ReusableRoute;
 import org.eqasim.core.simulation.policies.routing.ZeroRoutingPenalty;
 import org.eqasim.core.simulation.vdf.VDFConfigGroup;
-import org.eqasim.switzerland.ch_cmdp.tolls.EqasimTollsTravelDisutility;
-import org.eqasim.switzerland.ch_cmdp.tolls.MarginalCostOfTolls;
-import org.eqasim.switzerland.ch_cmdp.tolls.Tolls;
+import org.eqasim.switzerland.ch_cmdp.routing.tolls.EqasimTollsTravelDisutility;
+import org.eqasim.switzerland.ch_cmdp.routing.tolls.MarginalCostOfTolls;
+import org.eqasim.switzerland.ch_cmdp.routing.tolls.Tolls;
 import org.eqasim.switzerland.ch_cmdp.mode_choice.utilities.predictors.SwissPredictorUtils;
 import org.eqasim.switzerland.ch_cmdp.mode_choice.costs.pt.RegionalSubscription;
 import org.eqasim.switzerland.ch_cmdp.mode_choice.costs.pt.RunComputeTransitPrices.CSVRequest;
@@ -291,7 +291,7 @@ public final class MultiModeRouter implements AutoCloseable {
         try {
         Map<String, java.util.function.Supplier<ModeRouter>> factories = new LinkedHashMap<>();
 
-        var borderCrossings = new org.eqasim.switzerland.ch_cmdp.tolls.borderCrossingLinks(network);
+        var borderCrossings = new org.eqasim.switzerland.ch_cmdp.routing.tolls.borderCrossingLinks(network);
         RoadNetwork carNetwork = modeNetwork(roadNetwork, "car");
         TravelTime carTime = marouter != null ? marouter.travelTime(false) : !useEvents ? freeflow
                 : TripsRouter.loadTravelTime(settings.eventsPath, carNetwork,
@@ -477,7 +477,7 @@ public final class MultiModeRouter implements AutoCloseable {
         if (settings.configPath == null) {
             return null;
         }
-        Config config = ConfigUtils.createConfig(new SwissRailRaptorConfigGroup(), new org.eqasim.switzerland.ch_cmdp.rustRouting.RustRoutingConfigGroup());
+        Config config = ConfigUtils.createConfig(new SwissRailRaptorConfigGroup(), new org.eqasim.switzerland.ch_cmdp.routing.rustRouting.RustRoutingConfigGroup());
         // Seed only the fallback: reading an explicit global.numberOfThreads replaces it.
         config.global().setNumberOfThreads(settings.threads);
         // Keep Eqasim modules generic here so absent XML parameters retain Settings defaults.

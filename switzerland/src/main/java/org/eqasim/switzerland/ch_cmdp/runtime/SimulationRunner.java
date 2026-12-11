@@ -19,17 +19,15 @@ import org.eqasim.switzerland.ch_cmdp.dsim.DsimIntegration;
 import org.eqasim.switzerland.ch_cmdp.dsim.DsimJvmSupport;
 import org.eqasim.switzerland.ch_cmdp.memory.ScenarioAttributeCleaner;
 import org.eqasim.switzerland.ch_cmdp.routing.MissingTripRoutingModule;
-import org.eqasim.switzerland.ch_cmdp.routing.pt_cache.PtRouteCacheModule;
-import org.eqasim.switzerland.ch_cmdp.rustRouting.RustRoutingConfigGroup;
-import org.eqasim.switzerland.ch_cmdp.rustRouting.RustRoutingModule;
-import org.eqasim.switzerland.ch_cmdp.rustRouting.RustRoutingRuntime;
-import org.eqasim.switzerland.ch_cmdp.tolls.TollsModule;
+import org.eqasim.switzerland.ch_cmdp.routing.rustRouting.RustRoutingConfigGroup;
+import org.eqasim.switzerland.ch_cmdp.routing.rustRouting.RustRoutingModule;
+import org.eqasim.switzerland.ch_cmdp.routing.rustRouting.RustRoutingRuntime;
+import org.eqasim.switzerland.ch_cmdp.routing.tolls.TollsModule;
 import org.eqasim.switzerland.ch_cmdp.transit_dwell.SampledTransitDwellConfigGroup;
 import org.eqasim.switzerland.ch_cmdp.transit_dwell.SampledTransitDwellQSimModule;
-import org.eqasim.switzerland.ch_cmdp.trucks.TruckRoutingModule;
+import org.eqasim.switzerland.ch_cmdp.routing.trucks.TruckRoutingModule;
 import org.eqasim.switzerland.ch_cmdp.utils.link_stats.DetailedLinkStatisticsModule;
-import org.eqasim.switzerland.ch_cmdp.walk.WalkConfigGroup;
-import org.eqasim.switzerland.ch_cmdp.walk.WalkModule;
+import org.eqasim.switzerland.ch_cmdp.routing.walk.WalkConfigGroup;
 import org.matsim.api.core.v01.Scenario;
 import org.matsim.core.config.CommandLine;
 import org.matsim.core.config.CommandLine.ConfigurationException;
@@ -67,13 +65,13 @@ public final class SimulationRunner {
                 .requireOptions("config-path")
                 .allowOptions(ScenarioAttributeCleaner.OPTION, MemoryEfficientRoutingModule.OPTION,
                         FloatTravelTimeModule.OPTION, DsimIntegration.OPTION, DsimIntegration.SIMULATE_BIKES_OPTION,
-                        PtRouteCacheModule.OPTION, SimulationRuntime.TELEPORT_BIKE_OPTION, AnalysisOnlyScoringModule.OPTION,
+                        SimulationRuntime.TELEPORT_BIKE_OPTION, AnalysisOnlyScoringModule.OPTION,
                         RustRoutingModule.OPTION)
                 .allowPrefixes("mode-parameter", "cost-parameter", "preventwaitingtoentertraffic", "samplingRateForPT")
                 .build();
     }
 
-    /** Apply defaults before command-line overrides, then configure optional PT caching. */
+    /** Load config modules and defaults, then apply command-line overrides. */
     private static Config loadConfig(CommandLine command, SwitzerlandConfigurator configurator)
             throws ConfigurationException {
         Config config = ConfigUtils.loadConfig(command.getOptionStrict("config-path"),
@@ -82,7 +80,6 @@ public final class SimulationRunner {
         configurator.updateConfig(config);
         configurator.configure(config);
         command.applyConfiguration(config);
-        PtRouteCacheModule.applyCommand(command, config);
         return config;
     }
 
@@ -149,13 +146,11 @@ public final class SimulationRunner {
         return controller;
     }
 
-    /** Install routing backends before the cache, so cached PT requests wrap the selected backend. */
+    /** Install walking, missing-route preparation, and the selected network/PT backends. */
     private static void configureRouting(Controler controller, RustRoutingRuntime rust, Options options) {
-        controller.addOverridingModule(new WalkModule());
         controller.addOverridingModule(new MissingTripRoutingModule());
         if (options.efficientRouting()) controller.addOverridingModule(new MemoryEfficientRoutingModule());
         if (rust != null) controller.addOverridingModule(new RustRoutingModule(rust));
-        controller.addOverridingModule(new PtRouteCacheModule());
     }
 
     private static void configureSimulationModules(Controler controller, DsimIntegration dsim) {
