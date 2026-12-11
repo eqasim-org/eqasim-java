@@ -3,7 +3,6 @@ package org.eqasim.switzerland.ch_cmdp.mode_choice.utilities.predictors;
 
 import org.eqasim.core.simulation.mode_choice.utilities.predictors.BikePredictor;
 import org.eqasim.core.simulation.mode_choice.utilities.variables.BikeVariables;
-import org.eqasim.switzerland.ch_cmdp.routing.precomputed.PrecomputedRoutes;
 import org.matsim.api.core.v01.TransportMode;
 import org.matsim.api.core.v01.population.Leg;
 import org.matsim.api.core.v01.population.Person;
@@ -20,18 +19,12 @@ public class SwissBikePredictor extends BikePredictor {
     public BikeVariables predict(Person person, DiscreteModeChoiceTrip trip, List<? extends PlanElement> elements) {
         double travelTime_min = 0.0;
         var legs = TripStructureUtils.getLegs(elements);
-        // Imported metrics describe the complete trip, including its retained access/egress legs.
-        boolean precomputed = false;
-        for (Leg leg : legs) if (Boolean.TRUE.equals(leg.getAttributes().getAttribute(PrecomputedRoutes.PRECOMPUTED))) {
-            precomputed = true;
-            break;
-        }
-
+        // Bike legs carry their own metrics, including unchanged CSV values for precomputed routing.
         for (Leg leg : legs) {
-            if (leg.getMode().equals(TransportMode.bike) || precomputed && leg.getMode().equals(TransportMode.walk)) {
+            if (leg.getMode().equals(TransportMode.bike)) {
                 travelTime_min += leg.getTravelTime().seconds() / 60.0;
             } else {
-                if (!leg.getMode().equals(TransportMode.walk)) {
+                if (!leg.getMode().equals(TransportMode.walk) && !leg.getMode().equals(TransportMode.non_network_walk)) {
                     throw new IllegalStateException("Unexpected mode in bike chain: " + leg.getMode());
                 }
             }

@@ -159,8 +159,11 @@ public class TestPrecomputedRouting {
                 var route = (NetworkRoute) bike.getRoute();
                 assertEquals(List.of(Id.createLinkId("l1")), route.getLinkIds());
                 assertEquals(Id.createVehicleId("p:bike"), route.getVehicleId());
-                assertEquals(250, access.getTravelTime().seconds() + bike.getTravelTime().seconds(), 0);
-                assertEquals(1200, access.getRoute().getDistance() + route.getDistance(), 0);
+                assertEquals(10, access.getTravelTime().seconds(), 0);
+                assertEquals(20, access.getRoute().getDistance(), 0);
+                assertEquals(250, bike.getTravelTime().seconds(), 0);
+                assertEquals(250, route.getTravelTime().seconds(), 0);
+                assertEquals(1200, route.getDistance(), 0);
                 assertEquals(0, stage.getMaximumDuration().seconds(), 0);
                 assertEquals(1010 + i, bike.getDepartureTime().seconds(), 0);
                 assertEquals(250.0 / 60, new SwissBikePredictor().predict(null, null, elements).travelTime_min, 1e-12);
@@ -168,7 +171,7 @@ public class TestPrecomputedRouting {
             var first = (Leg) futures.getFirst().get().getLast();
             first.getRoute().setDistance(0); ((NetworkRoute) first.getRoute()).setLinkIds(Id.createLinkId("bad"), List.of(), Id.createLinkId("bad"));
             var second = (NetworkRoute) ((Leg) futures.get(1).get().getLast()).getRoute();
-            assertEquals(Id.createLinkId("l0"), second.getStartLinkId()); assertEquals(1180, second.getDistance(), 0);
+            assertEquals(Id.createLinkId("l0"), second.getStartLinkId()); assertEquals(1200, second.getDistance(), 0);
             cachedRouter(cache, calls, TestPrecomputedRouting::networkItinerary)
                     .calcRoute(request("q", "0", "home", "work", 0));
             assertEquals(2, calls.get()); // Identical metrics for another person must not share the first person's route.
@@ -187,8 +190,9 @@ public class TestPrecomputedRouting {
         assertEquals(10, legs.getFirst().getTravelTime().seconds(), 0);
         assertEquals(20, legs.getFirst().getRoute().getDistance(), 0);
         assertEquals(20, legs.getLast().getDepartureTime().seconds(), 0);
-        assertEquals(0, legs.getLast().getTravelTime().seconds(), 0);
-        assertEquals(0, legs.getLast().getRoute().getDistance(), 0);
+        assertEquals(2, legs.getLast().getTravelTime().seconds(), 0);
+        assertEquals(5, legs.getLast().getRoute().getDistance(), 0);
+        assertEquals(2.0 / 60, new SwissBikePredictor().predict(null, null, elements).travelTime_min, 1e-12);
     }
 
     @Test public void retainsConstantTimeAccessAndEgressOnCachedBikeRoutes() throws Exception {
@@ -199,16 +203,18 @@ public class TestPrecomputedRouting {
         itinerary.add(PopulationUtils.createLeg(access));
         var router = cachedRouter(new PrecomputedBikeRoutes(data), new AtomicInteger(), () -> itinerary);
         for (double departure : List.of(100.0, 500.0)) {
-            var legs = TripStructureUtils.getLegs(router.calcRoute(request("p", "0", "home", "work", departure)));
+            var elements = router.calcRoute(request("p", "0", "home", "work", departure));
+            var legs = TripStructureUtils.getLegs(elements);
             for (var leg : List.of(legs.getFirst(), legs.getLast())) {
                 assertEquals("non_network_walk", leg.getMode());
                 assertEquals(10, leg.getTravelTime().seconds(), 0);
                 assertEquals(20, leg.getRoute().getDistance(), 0);
                 assertNull(leg.getAttributes().getAttribute(PrecomputedRoutes.PRECOMPUTED));
             }
-            assertEquals(250, legs.stream().mapToDouble(leg -> leg.getTravelTime().seconds()).sum(), 0);
-            assertEquals(1200, legs.stream().mapToDouble(leg -> leg.getRoute().getDistance()).sum(), 0);
-            assertEquals(departure + 240, legs.getLast().getDepartureTime().seconds(), 0);
+            assertEquals(250, legs.get(1).getTravelTime().seconds(), 0);
+            assertEquals(1200, legs.get(1).getRoute().getDistance(), 0);
+            assertEquals(departure + 260, legs.getLast().getDepartureTime().seconds(), 0);
+            assertEquals(250.0 / 60, new SwissBikePredictor().predict(null, null, elements).travelTime_min, 1e-12);
         }
     }
 
@@ -232,10 +238,10 @@ public class TestPrecomputedRouting {
         assertEquals(20, second.getFirst().getTravelTime().seconds(), 0);
         assertEquals(5, first.getLast().getTravelTime().seconds(), 0);
         assertEquals(10, second.getLast().getTravelTime().seconds(), 0);
-        assertEquals(235, first.get(1).getTravelTime().seconds(), 0);
-        assertEquals(220, second.get(1).getTravelTime().seconds(), 0);
+        assertEquals(250, first.get(1).getTravelTime().seconds(), 0);
+        assertEquals(250, second.get(1).getTravelTime().seconds(), 0);
         assertEquals(520, second.get(1).getDepartureTime().seconds(), 0);
-        assertEquals(740, second.getLast().getDepartureTime().seconds(), 0);
+        assertEquals(770, second.getLast().getDepartureTime().seconds(), 0);
     }
 
     @Test public void rejectsInvalidMetricsDuplicateKeysAndMissingColumns() throws Exception {

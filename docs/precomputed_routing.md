@@ -43,8 +43,8 @@ Quoted fields follow normal CSV escaping. Both files have the same columns:
 | `trip_id` | Stable trip ID, as text; see below. |
 | `origin_facility_id` | Origin activity's MATSim facility ID. |
 | `destination_facility_id` | Destination activity's MATSim facility ID. |
-| `distance_m` | Complete trip's routed distance in metres. |
-| `travel_time_s` | Complete trip's travel time in seconds. |
+| `distance_m` | Walk/bike leg distance in metres, used unchanged. |
+| `travel_time_s` | Walk/bike leg travel time in seconds, used unchanged. |
 
 ```csv
 person_id,trip_id,origin_facility_id,destination_facility_id,distance_m,travel_time_s
@@ -87,13 +87,12 @@ activities are cached. Changed network access/egress links trigger a new path
 search. Router scratch space remains private to each worker and is initialized
 only when an uncached path is needed. The path cache lasts for this simulation run.
 
-Bike metrics describe the **whole trip, including access/egress**. Access/egress
-legs and zero-duration interaction activities are retained. Their normal metrics
-are deducted from the supplied totals; the remainder belongs to the bike leg.
-Access/egress keep the usual teleportation time and distance. When access alone
-exceeds a supplied total, the corresponding bike contribution is zero; the full
-trip then exceeds that imported total rather than shortening access/egress.
-The Swiss bike predictor sums the full chain. Ordinary bike predictions remain unchanged.
+Bike legs use the CSV distance and travel time **unchanged**. Network routing only
+supplies the link sequence; its calculated distance and time are replaced by the
+CSV values. No access/egress values are subtracted from or added to the bike leg's
+metrics. Access/egress legs and zero-duration interaction activities are retained,
+with walking metrics computed independently on demand. The Swiss bike predictor
+uses the bike leg's time, so precomputed mode-choice time equals the CSV time.
 Straight-line distance utility effects remain based on straight-line distance.
 
 Physically simulated bikes still move according to the network engine's link

@@ -66,29 +66,23 @@ final class PrecomputedBikeRouting implements RoutingModule {
         }
     }
 
-    /** Keep freshly computed access/egress intact and assign the remaining imported totals to the bike leg. */
+    /** Assign CSV metrics directly to the bike leg; access/egress retain their independently computed metrics. */
     private static void applyMetrics(List<? extends PlanElement> elements, RoutingRequest request, PrecomputedRoutes.Entry entry) {
         Leg bike = null;
-        double accessTime = 0, accessDistance = 0;
         for (var element : elements) {
             if (element instanceof Leg leg) {
                 if (leg.getMode().equals("bike")) {
                     if (bike != null || !(leg.getRoute() instanceof NetworkRoute))
                         throw new IllegalStateException("Expected exactly one network-bike leg");
                     bike = leg;
-                } else {
-                    accessTime += leg.getTravelTime().seconds();
-                    accessDistance += leg.getRoute().getDistance();
                 }
             } else if (element instanceof Activity activity && activity.getMaximumDuration().orElse(0) != 0) {
                 throw new IllegalStateException("Precomputed bike routes require zero-duration interaction activities");
             }
         }
-        if (bike == null || !Double.isFinite(accessTime) || !Double.isFinite(accessDistance) || accessTime < 0 || accessDistance < 0)
-            throw new IllegalStateException("Expected a bike leg with finite nonnegative access metrics");
-        double time = Math.max(0, entry.time - accessTime);
-        bike.setTravelTime(time); bike.getRoute().setTravelTime(time);
-        bike.getRoute().setDistance(Math.max(0, entry.distance - accessDistance));
+        if (bike == null) throw new IllegalStateException("Expected one network-bike leg");
+        bike.setTravelTime(entry.time); bike.getRoute().setTravelTime(entry.time);
+        bike.getRoute().setDistance(entry.distance);
         bike.getAttributes().putAttribute(PrecomputedRoutes.PRECOMPUTED, true);
         double now = request.getDepartureTime();
         for (var element : elements) {

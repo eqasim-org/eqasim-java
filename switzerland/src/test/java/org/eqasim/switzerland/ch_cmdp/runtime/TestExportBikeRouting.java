@@ -51,7 +51,7 @@ public class TestExportBikeRouting {
             var plan = factory.createPlan();
             var home = factory.createActivityFromCoord("home", new Coord(20, 0));
             home.setLinkId(Id.createLinkId("l0")); home.setEndTime(0);
-            var mid = factory.createActivityFromCoord("work", new Coord(80, 0));
+            var mid = factory.createActivityFromCoord("work", new Coord(80, 20));
             mid.setLinkId(Id.createLinkId("l0")); mid.setEndTime(100);
             var end = factory.createActivityFromCoord("home", new Coord(280, 0)); end.setLinkId(Id.createLinkId("l2"));
             var car = factory.createLeg("car"); car.setTravelTime(10);
@@ -96,9 +96,9 @@ public class TestExportBikeRouting {
             var route = (NetworkRoute) routed.getFirst().getRoute();
             assertEquals(List.of(Id.createLinkId("l1")), route.getLinkIds());
             if (precomputed) {
-                var legs = TripStructureUtils.getTrips(plan).get(1).getLegsOnly();
-                assertEquals(333, legs.stream().mapToDouble(leg -> leg.getTravelTime().seconds()).sum(), 0);
-                assertEquals(999, legs.stream().mapToDouble(leg -> leg.getRoute().getDistance()).sum(), 0);
+                assertEquals(333, routed.getFirst().getTravelTime().seconds(), 0);
+                assertEquals(333, route.getTravelTime().seconds(), 0);
+                assertEquals(999, route.getDistance(), 0);
             }
             assertTrue(routed.getFirst().getTravelTime().seconds() > 0);
             assertNotNull(scenario.getVehicles().getVehicles().get(route.getVehicleId()));
