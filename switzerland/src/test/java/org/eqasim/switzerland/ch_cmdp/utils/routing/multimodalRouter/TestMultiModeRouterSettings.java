@@ -17,7 +17,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import org.eqasim.switzerland.ch_cmdp.tolls.MarginalCostOfTolls;
+import org.eqasim.switzerland.ch_cmdp.routing.tolls.MarginalCostOfTolls;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;

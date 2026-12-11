@@ -3,7 +3,7 @@ package org.eqasim.switzerland.ch_cmdp.scenario;
 import static org.junit.Assert.*;
 import org.eqasim.core.components.config.EqasimConfigGroup;
 import org.eqasim.switzerland.ch_cmdp.mode_choice.SwissModeChoiceModule;
-import org.eqasim.switzerland.ch_cmdp.walk.*;
+import org.eqasim.switzerland.ch_cmdp.routing.walk.*;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;

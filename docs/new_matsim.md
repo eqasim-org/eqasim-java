@@ -227,22 +227,12 @@ cost table as floats.
 Use `-Xmx10g` for local simulation/profiling validation runs unless another heap
 size is explicitly requested.
 
-### PT itinerary caching (October 2026)
+### Routing organization and runtime lifecycle
 
-Switzerland's `RunSimulation` supports the opt-in `--cache-pt-routes true`
-wrapper under `org.eqasim.switzerland.ch_cmdp.routing.pt_cache`. It delegates
-misses to the existing SwissRailRaptor provider, stores binary itineraries in a
-run-local indexed disk cache, and shares a bounded RAM cache across workers and
-iterations. Keys use person ID and departure time, with no attribute hashing,
-under the fixed-location mode-choice assumption. The cache defaults to a 512 MiB
-RAM/template budget and reuses departures within 10 seconds. Initial waiting is
-adjusted while scheduled boardings stay fixed; missed boardings trigger a fresh
-search. Set `departureTimeToleranceSeconds=0` for exact-time matching. Actual DMC selections are
-prefetched in bounded person batches before their workers start; private decoded
-templates avoid repeated binary parsing on memory hits. Restored itineraries use
-fresh MATSim objects. This adds no upstream class replacement. See the
-[PT cache documentation](../switzerland/src/main/java/org/eqasim/switzerland/ch_cmdp/routing/pt_cache/README.md)
-for configuration, supported routing settings and lifecycle behavior.
+Routing components live under `ch_cmdp.routing`: `rustRouting`, `tolls`, `trucks`,
+and `walk`. The PT itinerary cache and its command-line option/config module have
+been removed; PT queries use the selected SwissRailRaptor or Rust backend directly.
+Existing configs should omit the former `swissPtRouteCache` module.
 
 `ch_cmdp.RunSimulation` now coordinates DSim adaptations and attribute cleanup through
 `runtime.SimulationRuntime`. Final scenario files undo the temporary bike layer and

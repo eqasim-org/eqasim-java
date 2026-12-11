@@ -14,7 +14,7 @@ import org.matsim.core.config.CommandLine;
 import org.matsim.core.config.CommandLine.ConfigurationException;
 import org.matsim.core.config.Config;
 import org.matsim.core.config.ConfigUtils;
-import org.eqasim.switzerland.ch_cmdp.walk.WalkConfigGroup;
+import org.eqasim.switzerland.ch_cmdp.routing.walk.WalkConfigGroup;
 import org.matsim.core.config.groups.*;
 import org.matsim.core.config.groups.QSimConfigGroup.VehiclesSource;
 import org.matsim.core.config.groups.ReplanningConfigGroup.StrategySettings;

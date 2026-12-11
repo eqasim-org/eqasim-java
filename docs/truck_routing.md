@@ -1,6 +1,6 @@
 # Truck routing
 
-`org.eqasim.switzerland.ch_cmdp.trucks.TruckRoutingModule` is installed in
+`org.eqasim.switzerland.ch_cmdp.routing.trucks.TruckRoutingModule` is installed in
 `RunSimulation` after the road cost overrides. It delegates to the live car
 travel-time instance without copying its storage.
 

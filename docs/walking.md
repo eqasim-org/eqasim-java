@@ -1,6 +1,6 @@
 # Walking-time extension
 
-`RunSimulation` installs `org.eqasim.switzerland.ch_cmdp.walk.WalkModule`.
+`RunSimulation` installs `org.eqasim.switzerland.ch_cmdp.routing.walk.WalkModule`.
 Walking remains teleported. The optional `TeleportationWalkTravelTime` preserves
 MATSim's existing calculation, including speed, distance factor, person-speed
 attributes, and rounding. PT access/egress, transfers, transfer penalties, stop

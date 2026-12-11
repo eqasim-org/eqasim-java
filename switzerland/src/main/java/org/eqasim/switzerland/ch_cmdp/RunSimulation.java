@@ -27,11 +27,9 @@ import org.matsim.core.config.CommandLine.ConfigurationException;
  *   <li>{@code --float-travel-times}: default {@code true}. Share compact float travel-time storage.</li>
  *   <li>{@code --analysis-only-scoring}: default {@code true}. Skip conventional scoring for compatible
  *       QSim DMC configurations; DSim retains its scoring setup.</li>
- *   <li>{@code --cache-pt-routes}: default {@code false}. Enable the PT itinerary cache;
- *       its budget and time tolerance are configured in the PT cache config module.</li>
  *   <li>{@code --useRustRouter}: default {@code false}. Use the native Rust scheduled PT router.
  *       Preprocessing runs in the background; mode-choice workers share the immutable timetable.
- *       Compatible with the PT itinerary cache. Uses a supplied/bundled library, otherwise installs
+ *       Uses a supplied/bundled library, otherwise installs
  *       a cached compiled release or clones/builds the pinned source (swissRustRouting settings).
  *       Automatic installation and preprocessing run in the background.</li>
  *   <li>{@code --mode-parameter:NAME VALUE} and {@code --cost-parameter:NAME VALUE}:

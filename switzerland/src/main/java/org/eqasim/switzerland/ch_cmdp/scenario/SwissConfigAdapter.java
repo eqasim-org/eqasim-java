@@ -1,8 +1,8 @@
 package org.eqasim.switzerland.ch_cmdp.scenario;
 
 import org.eqasim.switzerland.ch_cmdp.SwitzerlandConfigurator;
-import org.eqasim.switzerland.ch_cmdp.walk.MobisWalkTravelTime;
-import org.eqasim.switzerland.ch_cmdp.walk.WalkConfigGroup;
+import org.eqasim.switzerland.ch_cmdp.routing.walk.MobisWalkTravelTime;
+import org.eqasim.switzerland.ch_cmdp.routing.walk.WalkConfigGroup;
 import org.matsim.core.config.*;
 
 import java.util.Arrays;
