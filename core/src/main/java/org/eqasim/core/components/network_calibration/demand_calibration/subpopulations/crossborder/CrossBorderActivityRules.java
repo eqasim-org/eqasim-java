@@ -1,6 +1,8 @@
 package org.eqasim.core.components.network_calibration.demand_calibration.subpopulations.crossborder;
 
 import org.matsim.api.core.v01.population.Activity;
+import org.matsim.api.core.v01.Id;
+import org.matsim.facilities.ActivityFacility;
 
 import java.util.Locale;
 import java.util.Set;
@@ -17,7 +19,13 @@ public final class CrossBorderActivityRules {
 
     public static boolean isAnchor(Activity activity) {
         String type = activity.getType();
-        return type != null && ANCHOR_TYPES.contains(type.trim().toLowerCase(Locale.ROOT));
+        return isBoundaryFacility(activity.getFacilityId())
+                || type != null && ANCHOR_TYPES.contains(type.trim().toLowerCase(Locale.ROOT));
+    }
+
+    /** Sources and sinks remain structural anchors even when their purpose is home. */
+    public static boolean isBoundaryFacility(Id<ActivityFacility> id) {
+        return id != null && id.toString().startsWith("borderEndpoint:");
     }
 
     public static boolean isOneSecondConnector(Activity activity) {

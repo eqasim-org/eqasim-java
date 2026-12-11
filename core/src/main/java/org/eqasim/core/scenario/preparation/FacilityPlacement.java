@@ -18,16 +18,30 @@ public class FacilityPlacement {
 	private final int numberOfThreads;
 	private final int batchSize;
 	private final QuadTree<Link> spatialIndex;
+	private final RoadNetwork network;
 
 	public FacilityPlacement(int numberOfThreads, int batchSize, RoadNetwork network, FacilityPlacementVoter voter) {
 		this.numberOfThreads = numberOfThreads;
 		this.batchSize = batchSize;
+		this.network = network;
 
-		this.spatialIndex = QuadTrees.createQuadTree(
-				network.getLinks().values().stream().filter(voter::canPlaceFacility).collect(Collectors.toList()));
+		List<Link> candidates = network.getLinks().values().stream().filter(voter::canPlaceFacility)
+				.collect(Collectors.toList());
+		this.spatialIndex = candidates.isEmpty() ? null : QuadTrees.createQuadTree(candidates);
 	}
 
 	public void run(ActivityFacilities facilities) throws InterruptedException {
+		// An explicit assignment is authoritative, including motorway border facilities.
+		// Validate before starting workers so errors reach the caller directly.
+		for (ActivityFacility facility : facilities.getFacilities().values()) {
+			if (facility.getLinkId() != null && !network.getLinks().containsKey(facility.getLinkId())) {
+				throw new IllegalArgumentException("Facility " + facility.getId()
+						+ " references an absent car link: " + facility.getLinkId());
+			}
+			if (facility.getLinkId() == null && spatialIndex == null) {
+				throw new IllegalStateException("No eligible road link for facility " + facility.getId());
+			}
+		}
 		Iterator<? extends ActivityFacility> facilityIterator = facilities.getFacilities().values().iterator();
 
 		List<Thread> threads = new LinkedList<>();
@@ -73,8 +87,10 @@ public class FacilityPlacement {
 				}
 
 				for (ActivityFacility facility : localTasks) {
-					Link link = spatialIndex.getClosest(facility.getCoord().getX(), facility.getCoord().getY());
-					((ActivityFacilityImpl) facility).setLinkId(link.getId());
+					if (facility.getLinkId() == null) {
+						Link link = spatialIndex.getClosest(facility.getCoord().getX(), facility.getCoord().getY());
+						((ActivityFacilityImpl) facility).setLinkId(link.getId());
+					}
 				}
 
 				progress.update(localTasks.size());

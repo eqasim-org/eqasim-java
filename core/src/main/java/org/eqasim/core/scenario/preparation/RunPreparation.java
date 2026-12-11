@@ -2,6 +2,7 @@ package org.eqasim.core.scenario.preparation;
 
 import org.eqasim.core.scenario.cutter.network.RoadNetwork;
 import org.eqasim.core.scenario.preparation.FacilityPlacement.OSMFacilityPlacementVoter;
+import org.eqasim.core.scenario.preparation.FacilityPlacement.FacilityPlacementVoter;
 import org.matsim.api.core.v01.Scenario;
 import org.matsim.core.config.CommandLine;
 import org.matsim.core.config.CommandLine.ConfigurationException;
@@ -34,11 +35,13 @@ public class RunPreparation {
 		int batchSize = cmd.getOption("batch-size").map(Integer::parseInt).orElse(10);
 
 		RoadNetwork roadNetwork = new RoadNetwork(scenario.getNetwork());
-		OSMFacilityPlacementVoter voter = new OSMFacilityPlacementVoter(roadNetwork);
+		boolean needsPlacement = scenario.getActivityFacilities().getFacilities().values().stream()
+				.anyMatch(facility -> facility.getLinkId() == null);
+		FacilityPlacementVoter voter = needsPlacement ? new OSMFacilityPlacementVoter(roadNetwork) : link -> false;
 		FacilityPlacement facilityPlacement = new FacilityPlacement(numberOfThreads, batchSize, roadNetwork, voter);
 		facilityPlacement.run(scenario.getActivityFacilities());
 
-		// Fix freight activities (TODO: should go to the pipeline)
+		// Fill missing freight facilities in legacy inputs; preserve prepared demand.
 		FreightAssignment freightAssignment = new FreightAssignment(scenario.getNetwork(),
 				scenario.getActivityFacilities());
 		freightAssignment.run(scenario.getPopulation());

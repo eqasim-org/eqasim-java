@@ -26,6 +26,23 @@ public class TestCrossBorderCloneFactory {
             .getPopulation().getFactory();
 
     @Test
+    public void boundaryHomesRemainAnchorsAndAreExcludedFromRelocation() {
+        var scenario = ScenarioUtils.createScenario(ConfigUtils.createConfig());
+        var facilities = scenario.getActivityFacilities();
+        for (String id : java.util.List.of("borderEndpoint:in:entry:facility", "borderEndpoint:out:exit:facility", "ordinary")) {
+            var facility = facilities.getFactory().createActivityFacility(Id.create(id, ActivityFacility.class), new Coord(0, 0));
+            facility.addActivityOption(facilities.getFactory().createActivityOption("home"));
+            facilities.addActivityFacility(facility);
+            var home = activity("home");
+            home.setFacilityId(facility.getId());
+            assertEquals(!id.equals("ordinary"), CrossBorderActivityRules.isFixedLocation(home));
+        }
+        var index = new CrossBorderFacilityIndex(facilities, scenario.getNetwork());
+        assertEquals(1, index.size());
+        assertEquals("ordinary", index.randomWithin(new Coord(0, 0), 100, "home", new java.util.Random(7)).getId().toString());
+    }
+
+    @Test
     public void borderAndOutsideActivitiesAreFixedCaseInsensitively() {
         assertTrue(CrossBorderActivityRules.isFixedLocation(activity("border")));
         assertTrue(CrossBorderActivityRules.isFixedLocation(activity(" Border ")));
