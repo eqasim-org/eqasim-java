@@ -52,8 +52,7 @@ public final class RustRouterBundler {
         String[] releaseVersion = {version.equals("latest") ? null : version};
         for (var platform : platforms) {
             Path explicit = supplied(options, platform, host);
-            Library library = explicit != null ? new Library(explicit,
-                    version.equals("latest") ? "explicit-library" : version)
+            Library library = explicit != null ? suppliedLibrary(explicit, platform, version)
                     : optionalLibrary(platform,
                             source == null ? null : () -> new Library(LatestRustRouterBuild.build(
                                     source, platform, host, RustRouterInstallation::run), source.revision()),
@@ -76,6 +75,20 @@ public final class RustRouterBundler {
     }
 
     record Library(Path path, String version) {}
+
+    /** Retain checked-in provenance and reject corrupt/mislabelled native inputs before packaging. */
+    static Library suppliedLibrary(Path path, RustRouterInstallation.Platform platform, String version) throws Exception {
+        Path metadata = path.resolveSibling("build.properties");
+        if (!Files.isRegularFile(metadata)) return new Library(path, version.equals("latest") ? "explicit-library" : version);
+        var properties = new Properties();
+        try (var input = Files.newInputStream(metadata)) { properties.load(input); }
+        if (!platform.id().equals(properties.getProperty("platform"))
+                || !RustRouterInstallation.sha256(path).equals(properties.getProperty("sha256")))
+            throw new IOException("Native input metadata/checksum mismatch: " + path);
+        String revision = properties.getProperty("version", "");
+        if (revision.isBlank()) throw new IOException("Missing native source version: " + metadata);
+        return new Library(path, revision);
+    }
     @FunctionalInterface interface LibraryAcquisition { Library get() throws Exception; }
 
     /** Optional Rust acquisition never turns an absent compiler/download into a Maven failure. */
@@ -144,10 +157,9 @@ public final class RustRouterBundler {
     static Path supplied(Map<String, String> options, RustRouterInstallation.Platform platform,
             RustRouterInstallation.Platform host) {
         String directory = options.getOrDefault("native-directory", "");
-        Path path = !directory.isBlank()
-                ? Path.of(directory).resolve(platform.id()).resolve(platform.library())
-                : platform.equals(host) && !options.getOrDefault("library", "").isBlank()
-                        ? Path.of(options.get("library")) : null;
+        Path path = platform.equals(host) && !options.getOrDefault("library", "").isBlank()
+                ? Path.of(options.get("library"))
+                : !directory.isBlank() ? Path.of(directory).resolve(platform.id()).resolve(platform.library()) : null;
         if (path != null && !Files.isRegularFile(path))
             throw new IllegalArgumentException("Missing explicitly supplied Rust library: " + path);
         return path == null ? null : path.toAbsolutePath();

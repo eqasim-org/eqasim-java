@@ -8,9 +8,8 @@ queries use numeric JNI calls directly, without JSON conversion or nested query 
 library protocol is checked at startup; deploy a matching jar/library pair.
 
 The Java implementation lives in `org.eqasim.switzerland.ch_cmdp.routing.rustRouting`.
-Only the native declarations in `ch_cmdp.rustRouting.NativePtRouter` retain their
-original address, because released JNI binaries export symbols containing that
-class name. This bridge has no configuration or routing logic.
+Native methods now live there too: the former `ch_cmdp.rustRouting` bridge has
+been removed. Use the matching checked-in native libraries with this adapter.
 
 Run the simulation with `--useRustRouter true` (default false). This replaces scheduled PT search;
 road routing and mode-choice utility/fare/subscription code remain in Java.
@@ -20,39 +19,32 @@ mvn -pl switzerland -am package -Pstandalone -DskipTests
 java -Xmx10g -jar switzerland/target/switzerland.jar --config-path C:/scenario/config.xml --useRustRouter true
 ```
 
-The normal `standalone` profile now embeds the host's native library and Linux x86-64 automatically. The separate
-`rust-router` profile remains a compatibility alias; it is no longer necessary. Your usual command is:
+The repository includes matching Windows x64 and Linux x64/glibc 2.17 JNI
+libraries under `switzerland/src/main/resources/native`. Both are included in
+ordinary module jars and the standalone jar. The default standalone build uses
+these resources directly: **no Git, Rust, compiler, download, or installation is
+required to build/use the checked-in binaries** (Maven dependencies still apply).
+Each platform has a SHA-256 and exact Rust source revision in `build.properties`.
+Windows execution is tested; Linux is cross-compiled and checked for architecture,
+exported JNI symbols, and glibc requirements, without claiming local Linux execution.
 
 ```text
 mvn -Pstandalone --projects switzerland --also-make package -DskipTests
 ```
 
-When the compiler tools are available, the build resolves the latest Rust repository `main` commit and builds that
-same immutable revision for every bundled platform. It caches compiled outputs by commit and checks
-their SHA-256 before reuse. A sibling working checkout is used only when explicitly requested.
-Source compilation needs Git, Cargo/Rust and a native linker. Windows-to-Linux source builds also
-require Python; Maven provisions isolated Zig/cargo-zigbuild tools and targets glibc 2.17. The build
-does not fail because Rust is absent: it instead tries a verified precompiled GitHub release. If no
-compiled library can be acquired, it warns and omits Rust for that platform. Non-standalone development builds do not acquire Rust.
-Use `-Drust.router.project=/path/to/checkout` only to explicitly build a local working tree instead.
-
-To build without a Rust toolchain, supply already compiled libraries for all requested platforms:
+To deliberately rebuild from Rust source, clear the binary directory override:
 
 ```text
-mvn -Pstandalone --projects switzerland --also-make package -DskipTests -Drust.router.nativeDirectory=/path/to/natives
+mvn -Pstandalone --projects switzerland --also-make package -DskipTests -Drust.router.nativeDirectory= -Drust.router.project=/path/to/RustRouter
 ```
 
-Use `libmatsim_pt_router.so` for Linux or `libmatsim_pt_router.dylib` for macOS. A jar built on Windows
-contains Windows plus Linux x86-64 by default, so it can be copied to a Linux cluster. Set
-`-Drust.router.platforms=host` for a deliberately host-only jar, or provide a comma-separated list
-such as `host,linux-x86_64,linux-aarch64` when matching compiled packages are available. Foreign
-platforms other than Linux x86-64 require explicit compiled libraries or matching release packages;
-they are never silently built using the host Cargo target.
-For offline builds, `-Drust.router.nativeDirectory=/path/to/natives` supplies files laid out as
-`<platform>/<library>`. Resources are namespaced as
-`native/<platform>/<library>` to avoid mixing architectures. SHA-256/version metadata and the Rust
-library's license are included. No Git, Rust, GitHub token or download is required **at runtime** for
-a matching bundled platform. The native library is extracted to a temporary directory automatically.
+The existing installer/build code remains available for explicit source builds
+and additional platforms. Cross-building Linux x64 from Windows needs Rust's Linux
+target and isolated Zig/cargo-zigbuild tools. Use
+`-Drust.router.nativeDirectory=/path/to/natives` to supply other matching binaries,
+laid out as `<platform>/<library>`, and `-Drust.router.platforms=...` to choose them.
+The former-package 0.3.0 release binaries are incompatible with this relocated JNI
+adapter; use matching binaries when overriding `libraryPath` or the build inputs.
 
 With the argument absent/false there is no runtime installation,
 download, clone or native initialization, and SwissRailRaptor remains selected. The config's
@@ -75,8 +67,9 @@ simultaneous simulations; content-addressed libraries are immutable while JVMs u
 and partial builds are never treated as ready installations. Reusing the cache needs no network.
 No backend silently falls back to SwissRailRaptor after a Rust initialization error.
 
-The Rust repository is currently private. Downloading needs `GITHUB_TOKEN` or `GH_TOKEN` in the
-process environment with access to that repository. Tokens are not stored in MATSim config or output
+The Rust repository and releases are public. Bundled libraries need neither authentication nor
+a network connection. Optional download authentication uses `GITHUB_TOKEN` or `GH_TOKEN` in the
+process environment (for example, when using a private mirror). Tokens are not stored in MATSim config or output
 files, passed to Cargo, or forwarded to download hosts. Source cloning can instead use Git's existing
 credentials; it runs noninteractively. Windows x64 has a full compiled release and Linux x86-64 has
 a native-only JNI release package. Other platforms need a supplied/bundled library or a source
@@ -92,7 +85,8 @@ It builds that checkout as-is without changing its Git state. Cargo output stays
 cache, not the checkout; this explicit source setting is rebuilt incrementally on each startup.
 
 When compiling the native library, Rust/Cargo and a native linker are needed at build time.
-The default build source is a cached checkout of the latest published `main` commit. Override
+Explicit source rebuilds use a cached checkout of the latest published `main` commit when no
+local checkout is supplied; normal builds use the checked-in binaries. Override
 `-Drust.router.project=/path/to/MultiModalRouter` for an explicit working tree and, if Cargo is absent
 from PATH and its standard home directory, `-Dcargo.executable=/path/to/cargo`. The default build
 version is `latest`; `-Drust.router.version=vX.Y.Z` instead selects release acquisition. Runtime

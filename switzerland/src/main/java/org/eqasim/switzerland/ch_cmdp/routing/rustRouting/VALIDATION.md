@@ -145,3 +145,31 @@ The current regression suite passes 43 Rust, 14 Python and 28 targeted Java test
 include actual JNI calls, concurrent routing, exact legacy reference comparison, configurable
 coordinate heuristics, interruption fallback and the latest-source cache/build rules. See
 `docs/benchmarks/rust-coordinate-heuristics.md` for the separate eight-worker Swiss comparison.
+
+## Relocated JNI and checked-in distributions — 11 December 2026
+
+Rust source revision: `e0a2c4388675033d7a3ba5df65c86b35c083efb3`.
+The Rust source/binaries are published on `RustRouter/main` (binary commit `abad1cb`).
+Both source repositories contain the matching Windows x64 and Linux x64 libraries,
+source-version metadata, SHA-256 checksums and MIT license. The former Java bridge
+class is removed; all eight native declarations now live in
+`org.eqasim.switzerland.ch_cmdp.routing.rustRouting.NativePtRouter`.
+
+- Rust formatting and workspace Clippy (all targets, warnings denied) passed.
+- All 43 Rust workspace tests passed using 12 test workers.
+- Release CLI smoke: the checked-in two-service A–C fixture arrived at 08:10,
+  departing at 07:59 with two boardings.
+- Windows JNI protocol/capability probes and Java routing/concurrency tests passed.
+- Java: 32 tests passed; one optional local-scenario benchmark was skipped.
+- Linux was cross-compiled for x86-64/glibc 2.17. ELF architecture, all eight exported
+  JNI names and highest referenced glibc version (2.17) were verified. Linux runtime
+  execution was not performed on this Windows workstation.
+- An offline Maven standalone build used only the checked-in native inputs. Jar
+  binary hashes match the resources; old bridge class absent, relocated class present.
+- A fresh JVM loaded the library from the standalone jar with automatic/source
+  installation disabled, empty java.library.path and Rust/Git absent from PATH.
+  Protocol, native coordinate routing and policy capability handshakes passed.
+
+Checksums and exact revision are authoritative in each platform's build.properties.
+Build/smoke logs are under target/jni-relocation-package.log and
+ target/jni-relocation-smoke/runtime.log. Java validation used a 10 GB heap.

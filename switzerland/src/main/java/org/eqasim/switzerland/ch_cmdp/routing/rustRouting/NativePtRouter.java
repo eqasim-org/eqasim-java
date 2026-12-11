@@ -38,53 +38,34 @@ final class NativePtRouter {
         }
     }
 
-    static long open(String snapshot, String costs) {
-        return org.eqasim.switzerland.ch_cmdp.rustRouting.NativePtRouter.open(snapshot, costs);
-    }
+    static native long open(String snapshot, String costs);
 
-    static int protocolVersion() {
-        return org.eqasim.switzerland.ch_cmdp.rustRouting.NativePtRouter.protocolVersion();
-    }
+    static native int protocolVersion();
 
     /**
      * Empty output means no transit path; header has cost/access/egress, followed by six numbers
      * per leg.
      */
-    static double[] route(
+    static native double[] route(
             long handle,
             long departureMillis,
             int maxBoardings,
             long maxDurationMillis,
             int[] accessStopDurationPairs,
-            int[] egressStopDurationPairs) {
-        return org.eqasim.switzerland.ch_cmdp.rustRouting.NativePtRouter.route(
-                handle, departureMillis, maxBoardings, maxDurationMillis, accessStopDurationPairs, egressStopDurationPairs);
-    }
+            int[] egressStopDurationPairs);
 
-    static int coordinateProtocolVersion() {
-        return org.eqasim.switzerland.ch_cmdp.rustRouting.NativePtRouter.coordinateProtocolVersion();
-    }
+    static native int coordinateProtocolVersion();
 
     // Header: native attempt count, followed by the existing endpoint/leg payload.
-    static double[] routeCoordinates(long handle, long departure, int boardings,
-            long duration, double originX, double originY, double destinationX, double destinationY) {
-        return org.eqasim.switzerland.ch_cmdp.rustRouting.NativePtRouter.routeCoordinates(
-                handle, departure, boardings, duration, originX, originY, destinationX, destinationY);
-    }
+    static native double[] routeCoordinates(long handle, long departure, int boardings,
+            long duration, double originX, double originY, double destinationX, double destinationY);
 
-    static int coordinatePolicyVersion() {
-        return org.eqasim.switzerland.ch_cmdp.rustRouting.NativePtRouter.coordinatePolicyVersion();
-    }
+    static native int coordinatePolicyVersion();
     // Header: attempts, selected-search-truncated flag, then the original route payload.
-    static double[] routeCoordinatesDetailed(long handle, long departure, int boardings,
-            long duration, double originX, double originY, double destinationX, double destinationY) {
-        return org.eqasim.switzerland.ch_cmdp.rustRouting.NativePtRouter.routeCoordinatesDetailed(
-                handle, departure, boardings, duration, originX, originY, destinationX, destinationY);
-    }
+    static native double[] routeCoordinatesDetailed(long handle, long departure, int boardings,
+            long duration, double originX, double originY, double destinationX, double destinationY);
 
-    static void close(long handle) {
-        org.eqasim.switzerland.ch_cmdp.rustRouting.NativePtRouter.close(handle);
-    }
+    static native void close(long handle);
 
     static long millis(double seconds) {
         double value = Math.round(seconds * 1000);

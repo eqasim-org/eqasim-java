@@ -17,6 +17,22 @@ import java.util.zip.*;
 public class TestRustRouterInstallation {
     @Rule public TemporaryFolder temporary = new TemporaryFolder();
 
+    @Test public void suppliedBinariesRetainVerifiedSourceProvenance() throws Exception {
+        var platform = RustRouterInstallation.Platform.named("windows-x86_64");
+        var directory = temporary.newFolder().toPath();
+        var binary = directory.resolve(platform.library()); Files.writeString(binary, "native-fixture");
+        assertEquals(binary.toAbsolutePath(), RustRouterBundler.supplied(
+                Map.of("library", binary.toString(), "native-directory", directory.resolve("missing").toString()), platform, platform));
+        var metadata = directory.resolve("build.properties");
+        Files.writeString(metadata, "version=" + "a".repeat(40) + "\nplatform=" + platform.id()
+                + "\nsha256=" + RustRouterInstallation.sha256(binary) + "\n");
+        assertEquals("a".repeat(40), RustRouterBundler.suppliedLibrary(binary, platform, "latest").version());
+        assertThrows(java.io.IOException.class, () -> RustRouterBundler.suppliedLibrary(binary,
+                RustRouterInstallation.Platform.named("linux-x86_64"), "latest"));
+        Files.writeString(binary, "damaged");
+        assertThrows(java.io.IOException.class, () -> RustRouterBundler.suppliedLibrary(binary, platform, "latest"));
+    }
+
     @Test
     public void missingCompilerUsesReleaseOrOmitsOptionalLibraryWithoutFailing() throws Exception {
         var platform = RustRouterInstallation.Platform.named("linux-x86_64");

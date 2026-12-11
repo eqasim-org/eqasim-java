@@ -30,9 +30,9 @@
 		<rust.router.project></rust.router.project>
 		<rust.router.library></rust.router.library>
 		<!-- Portable default for the common Windows workstation -> Linux cluster deployment. -->
-		<rust.router.platforms>host,linux-x86_64</rust.router.platforms>
-		<rust.router.nativeDirectory></rust.router.nativeDirectory>
-		<!-- Resolve main once per build; all bundled platforms use the same immutable commit. -->
+		<rust.router.platforms>windows-x86_64,linux-x86_64</rust.router.platforms>
+		<rust.router.nativeDirectory>${project.basedir}/src/main/resources/native</rust.router.nativeDirectory>
+		<!-- Checked-in libraries are the default. Clear nativeDirectory to explicitly rebuild source. -->
 		<rust.router.version>latest</rust.router.version>
 		<rust.router.bundle.skip>true</rust.router.bundle.skip>
 		<cargo.executable>cargo</cargo.executable>

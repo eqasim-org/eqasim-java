@@ -25,6 +25,11 @@ import java.util.*;
 import java.util.concurrent.*;
 
 public class TestRustRouting {
+    @Test public void nativeDeclarationsLiveOnlyInTheRoutingPackage() throws Exception {
+        assertTrue(java.lang.reflect.Modifier.isNative(NativePtRouter.class.getDeclaredMethod("protocolVersion").getModifiers()));
+        assertThrows(ClassNotFoundException.class,
+                () -> Class.forName("org.eqasim.switzerland.ch_cmdp.rustRouting.NativePtRouter"));
+    }
     @Test
     public void nativeSettingsAndRuntimeCommentsSurviveConfigExport() throws Exception {
         var settings = new RustRoutingConfigGroup();
