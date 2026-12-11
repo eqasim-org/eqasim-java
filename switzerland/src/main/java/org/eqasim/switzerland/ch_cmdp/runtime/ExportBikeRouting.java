@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Supplier;
+import java.util.function.Function;
 import org.apache.logging.log4j.LogManager;
 import org.eqasim.core.components.routing.speedy.MemoryEfficientSpeedyALTFactory;
 import org.eqasim.core.components.traffic.CrossingPenalty;
@@ -22,6 +23,7 @@ import org.matsim.core.config.Config;
 import org.matsim.core.config.groups.RoutingConfigGroup.AccessEgressType;
 import org.matsim.core.network.NetworkUtils;
 import org.matsim.core.router.*;
+import org.matsim.core.router.util.LeastCostPathCalculatorFactory;
 import org.matsim.core.scenario.checkers.ScenarioChecker;
 import org.matsim.core.utils.timing.TimeInterpretation;
 import org.matsim.facilities.ActivityFacilities;
@@ -62,20 +64,18 @@ final class ExportBikeRouting {
         var factory = new MemoryEfficientSpeedyALTFactory();
         var time = TimeInterpretation.create(target);
         MissingTripRouting.run(view, target.global().getNumberOfThreads(), modes, () -> {
-            var path = factory.createPathCalculator(network, costs.createTravelDisutility(travelTime), travelTime);
-            RoutingModule bike;
-            if (target.routing().getAccessEgressType() == AccessEgressType.none) {
-                bike = DefaultRoutingModules.createPureNetworkRouter(TransportMode.bike,
-                        source.getPopulation().getFactory(), view, network, path);
-            } else {
+            Function<LeastCostPathCalculatorFactory, RoutingModule> build = pathFactory -> {
+                var path = pathFactory.createPathCalculator(network, costs.createTravelDisutility(travelTime), travelTime);
+                if (target.routing().getAccessEgressType() == AccessEgressType.none)
+                    return DefaultRoutingModules.createPureNetworkRouter(TransportMode.bike,
+                            source.getPopulation().getFactory(), view, network, path);
                 var walk = target.routing().getAccessEgressType() == AccessEgressType.walkConstantTimeToLink
                         ? null : injector.getProvider(TripRouter.class).get().getRoutingModule(TransportMode.walk);
-                bike = DefaultRoutingModules.createAccessEgressNetworkRouter(TransportMode.bike, path, view,
+                return DefaultRoutingModules.createAccessEgressNetworkRouter(TransportMode.bike, path, view,
                         network, walk, time, injector.getInstance(MultimodalLinkChooser.class));
-            }
-            var delegate = bike;
-            var router = new TripRouter.Builder(target).setRoutingModule(TransportMode.bike,
-                    precomputed == null ? bike : precomputed.wrap(() -> delegate)).build();
+            };
+            var bike = precomputed == null ? build.apply(factory) : precomputed.wrap(build, factory);
+            var router = new TripRouter.Builder(target).setRoutingModule(TransportMode.bike, bike).build();
             return new MissingTripRouting.Worker(view, router, time);
         });
         logger.info("Prepared final bike routes in {} seconds", (System.nanoTime() - started) / 1e9);

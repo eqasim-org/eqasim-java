@@ -8,6 +8,7 @@ import org.matsim.api.core.v01.Scenario;
 import org.matsim.core.config.ConfigUtils;
 import org.matsim.core.controler.AbstractModule;
 import org.matsim.core.router.*;
+import org.matsim.core.router.util.LeastCostPathCalculatorFactory;
 
 /** Owns bicycle routing. Runtime MATSim modes decide whether the selected strategy needs a network path. */
 public final class BikeModule extends AbstractModule {
@@ -32,8 +33,12 @@ public final class BikeModule extends AbstractModule {
                         scenario.getConfig().routing().getOrCreateModeRoutingParams("bike"));
             };
             if (!settings.isPrecomputed()) return delegate.get();
-            return network ? injector.getInstance(PrecomputedBikeRoutes.class).wrap(delegate)
-                    : PrecomputedRouting.teleportation("bike", injector.getInstance(PrecomputedRoutes.class), delegate);
+            if (network) {
+                var provider = new NetworkRoutingProvider("bike"); injector.injectMembers(provider);
+                return injector.getInstance(PrecomputedBikeRoutes.class).wrap(provider::get,
+                        injector.getInstance(LeastCostPathCalculatorFactory.class));
+            }
+            return PrecomputedRouting.teleportation("bike", injector.getInstance(PrecomputedRoutes.class), delegate);
         }
     }
 }

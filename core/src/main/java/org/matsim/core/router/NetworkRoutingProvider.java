@@ -98,6 +98,11 @@ public class NetworkRoutingProvider implements Provider<RoutingModule>{
 
 	@Override
 	public RoutingModule get() {
+		return get(leastCostPathCalculatorFactory);
+	}
+
+	/** Builds the ordinary MATSim router with a caller-supplied path factory, retaining access/egress handling. */
+	public RoutingModule get(LeastCostPathCalculatorFactory pathFactory) {
 		log.debug( "requesting network routing module with routingMode="
 						   + routingMode + ";\tmode=" + mode) ;
 
@@ -116,7 +121,7 @@ public class NetworkRoutingProvider implements Provider<RoutingModule>{
 			throw new RuntimeException("No TravelTime bound for mode "+routingMode+".");
 		}
 		LeastCostPathCalculator routeAlgo =
-				leastCostPathCalculatorFactory.createPathCalculator(
+				pathFactory.createPathCalculator(
 						filteredNetwork,
 						travelDisutilityFactory.createTravelDisutility(travelTime),
 						travelTime);

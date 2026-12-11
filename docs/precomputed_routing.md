@@ -78,19 +78,22 @@ Files are loaded once into shared tables using float metrics and MATSim ID
 references. Walk and teleported-bike hits immediately produce fresh generic routes.
 There is no per-query I/O or per-thread copy of the metric tables.
 
-For network bikes, the first request uses the ordinary bike router to obtain its
-link sequence. Paths are cached as integer link-ID indices, shared across workers
-and iterations for that person/trip. Concurrent first requests calculate one path.
-Every response reconstructs fresh routes, legs and interaction activities at the
-requested departure time. Router scratch space remains private to each worker.
-The path cache is in memory and lasts for this simulation run.
+For network bikes, only the network path search is cached as integer link-ID
+indices, shared across workers and iterations for that person/trip. Concurrent
+first requests calculate one path. MATSim constructs the itinerary on every
+request, computing access/egress with the normal teleportation settings at the
+requested departure time. No access/egress legs, times, distances, or interaction
+activities are cached. Changed network access/egress links trigger a new path
+search. Router scratch space remains private to each worker and is initialized
+only when an uncached path is needed. The path cache lasts for this simulation run.
 
 Bike metrics describe the **whole trip, including access/egress**. Access/egress
 legs and zero-duration interaction activities are retained. Their normal metrics
 are deducted from the supplied totals; the remainder belongs to the bike leg.
-When access alone exceeds a supplied total, its contribution is proportionally
-capped. The Swiss bike predictor sums the full imported chain, so mode choice
-uses the supplied travel time. Ordinary bike predictions remain unchanged.
+Access/egress keep the usual teleportation time and distance. When access alone
+exceeds a supplied total, the corresponding bike contribution is zero; the full
+trip then exceeds that imported total rather than shortening access/egress.
+The Swiss bike predictor sums the full chain. Ordinary bike predictions remain unchanged.
 Straight-line distance utility effects remain based on straight-line distance.
 
 Physically simulated bikes still move according to the network engine's link

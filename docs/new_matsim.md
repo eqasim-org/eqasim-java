@@ -328,6 +328,11 @@ mode when a separate routing-cost alias is configured. The patch applies to ever
 network mode and requires no additional simulation module or command-line option.
 Review the override against upstream when updating MATSim.
 
+The provider also exposes `get(LeastCostPathCalculatorFactory)` so the Swiss
+precomputed-bike router can cache the network path search while retaining MATSim's
+ordinary access/egress construction on every request. The default `get()` keeps
+using the injected path factory; other modes are unaffected.
+
 Build the common artifact with JDK 25:
 
 ```text

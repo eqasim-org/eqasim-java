@@ -18,6 +18,7 @@ import org.eqasim.switzerland.ch_cmdp.routing.walk.WalkConfigGroup;
 import org.eqasim.switzerland.ch_cmdp.routing.bike.BikeConfigGroup;
 import org.matsim.core.config.ConfigUtils;
 import org.matsim.core.router.RoutingRequest;
+import org.matsim.core.router.LinkWrapperFacilityI;
 import org.matsim.core.router.TripStructureUtils;
 import org.matsim.core.utils.io.IOUtils;
 import org.matsim.facilities.ActivityFacility;
@@ -49,6 +50,9 @@ public final class PrecomputedRoutes {
     }
 
     Entry find(String mode, RoutingRequest request) {
+        // Access/egress link wrappers have no activity-facility ID; some throw from getId().
+        if (request.getFromFacility() instanceof LinkWrapperFacilityI
+                || request.getToFacility() instanceof LinkWrapperFacilityI) return null;
         if (request.getPerson() == null || request.getAttributes() == null
                 || !(request.getFromFacility() instanceof Identifiable<?> from)
                 || !(request.getToFacility() instanceof Identifiable<?> to)
