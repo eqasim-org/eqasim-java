@@ -1,6 +1,8 @@
 package org.eqasim.switzerland.ch_cmdp.dsim;
 
 import java.util.LinkedHashSet;
+import org.eqasim.switzerland.ch_cmdp.routing.bike.BikeConfigGroup;
+import org.eqasim.switzerland.ch_cmdp.routing.ActiveModeRouting;
 import java.util.Set;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -21,16 +23,18 @@ import org.matsim.vehicles.VehicleUtils;
 /** Integration for the MATSim 2026.0 release used by both engines. */
 public final class DsimIntegration2026 implements DsimIntegration {
     private static final Logger log = LogManager.getLogger(DsimIntegration2026.class);
-    private final boolean simulateBikes;
+    private final boolean simulateBikesRequested;
     private boolean convertedDefaultVehicleSource;
 
     public DsimIntegration2026() { this(false); }
 
     public DsimIntegration2026(boolean simulateBikes) {
-        this.simulateBikes = simulateBikes;
+        this.simulateBikesRequested = simulateBikes;
     }
 
     @Override public void adaptConfig(Config config) {
+        // File-based bikes always teleport in DSim, even when an isolated layer was requested.
+        boolean simulateBikes = simulateBikesRequested && !BikeConfigGroup.usesFile(config);
         // These extensions require live QSim state. Silently dropping them would invalidate the model.
         for (String group : Set.of("multiModeDrt", "dvrp", "eqasim:vdf", "eqasim:vdf_engine",
                 "multiModeFeederDrt", "transitWithAbstractAccess")) {
@@ -79,9 +83,9 @@ public final class DsimIntegration2026 implements DsimIntegration {
         teleported.values().forEach(config.routing()::addTeleportedModeParams);
         if (!simulateBikes) {
             var bike = config.routing().getOrCreateModeRoutingParams(TransportMode.bike);
-            // Same values as ch_cmdp.scenario.RunAdaptConfig's non-network bicycle mode.
-            bike.setTeleportedModeSpeed(4.0);
-            bike.setBeelineDistanceFactor(1.4);
+            // Use configured cycling teleportation parameters, or the defaults for older scenarios.
+            bike.setTeleportedModeSpeed(ActiveModeRouting.bikeTeleportation(config).getSpeed());
+            bike.setBeelineDistanceFactor(ActiveModeRouting.bikeTeleportation(config).getDistanceFactor());
         } else if (config.routing().getAccessEgressType()
                 == org.matsim.core.config.groups.RoutingConfigGroup.AccessEgressType.none) {
             // Activities remain on the road layer. Access/egress stages move the agent to and
@@ -135,8 +139,9 @@ public final class DsimIntegration2026 implements DsimIntegration {
             log.warn("DSim enabled: {} workers, network modes {}; bicycles use an isolated bike-only network layer",
                     dsim.getThreads(), modes);
         } else {
-            log.warn("DSim enabled: {} workers, network modes {}; bikes teleported at 4 m/s, factor 1.4",
-                    dsim.getThreads(), modes);
+            log.warn("DSim enabled: {} workers, network modes {}; bikes teleported ({} m/s, distance factor {})",
+                    dsim.getThreads(), modes, ActiveModeRouting.bikeTeleportation(config).getSpeed(),
+                    ActiveModeRouting.bikeTeleportation(config).getDistanceFactor());
         }
         log.warn("DSim PT uses timetable departures/arrivals with unlimited capacity. No road buses, "
                 + "congestion feedback to PT, SBB vehicle simulation, or sampled dwell times.");
@@ -145,7 +150,7 @@ public final class DsimIntegration2026 implements DsimIntegration {
     }
 
     @Override public void adaptScenario(Scenario scenario) {
-        if (simulateBikes) {
+        if (scenario.getConfig().dsim().getNetworkModes().contains(TransportMode.bike)) {
             prepareCapacityFreeBikeVehicles(scenario);
             DsimBikeNetworkAdapter.adapt(scenario.getNetwork());
         }
@@ -167,7 +172,7 @@ public final class DsimIntegration2026 implements DsimIntegration {
             }
         }
         log.info("DSim: cleared {} bike legs for initial {} preparation", cleared,
-                simulateBikes ? "routing on the isolated bicycle network" : "teleportation");
+                scenario.getConfig().dsim().getNetworkModes().contains(TransportMode.bike) ? "routing on the isolated bicycle network" : "teleportation");
     }
 
     private void prepareCapacityFreeBikeVehicles(Scenario scenario) {

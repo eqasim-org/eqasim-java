@@ -4,6 +4,10 @@ import org.eqasim.core.simulation.EqasimConfigurator;
 import org.eqasim.switzerland.ch_cmdp.config.SwissPTZonesConfigGroup;
 import org.eqasim.switzerland.ch_cmdp.mode_choice.SwissModeChoiceModule;
 import org.eqasim.switzerland.ch_cmdp.routing.walk.WalkConfigGroup;
+import org.eqasim.switzerland.ch_cmdp.routing.walk.WalkModule;
+import org.eqasim.switzerland.ch_cmdp.routing.bike.BikeConfigGroup;
+import org.eqasim.switzerland.ch_cmdp.routing.bike.BikeModule;
+import org.eqasim.switzerland.ch_cmdp.routing.precomputed.PrecomputedDataModule;
 import org.matsim.api.core.v01.Scenario;
 import org.matsim.api.core.v01.TransportMode;
 import org.matsim.api.core.v01.population.Person;
@@ -25,7 +29,11 @@ public class SwitzerlandConfigurator extends EqasimConfigurator {
 
 		registerConfigGroup(new SwissPTZonesConfigGroup(), true);
 		registerConfigGroup(new WalkConfigGroup(), true);
+		registerConfigGroup(new BikeConfigGroup(), true);
 		registerModule(new SwissModeChoiceModule(cmd));
+		registerModule(new PrecomputedDataModule());
+		registerModule(new WalkModule());
+		registerModule(new BikeModule());
 	}
 
 	@Override

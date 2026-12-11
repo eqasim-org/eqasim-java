@@ -31,6 +31,7 @@ public final class RunMissingPopulationRouting {
         var config = ConfigUtils.loadConfig(cmd.getOptionStrict("config-path"),
                 new SampledTransitDwellConfigGroup(), new SimulationRuntimeConfigGroup());
         configurator.updateConfig(config); cmd.applyConfiguration(config);
+        ActiveModeRouting.prepareConfig(config);
         config.getModules().remove(EqasimTerminationConfigGroup.GROUP_NAME);
         config.replanning().clearStrategySettings();
         // Routing uses controller services only, independently of the selected simulation engine.

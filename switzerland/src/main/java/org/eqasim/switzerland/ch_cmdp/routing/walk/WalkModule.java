@@ -1,6 +1,9 @@
 package org.eqasim.switzerland.ch_cmdp.routing.walk;
 
 import com.google.inject.Inject;
+import com.google.inject.Injector;
+import org.eqasim.switzerland.ch_cmdp.routing.precomputed.PrecomputedRoutes;
+import org.eqasim.switzerland.ch_cmdp.routing.precomputed.PrecomputedRouting;
 import com.google.inject.Provider;
 import com.google.inject.Singleton;
 import org.apache.logging.log4j.LogManager;
@@ -23,6 +26,7 @@ public final class WalkModule extends AbstractModule {
 
     @Override public void install() {
         var settings = ConfigUtils.addOrGetModule(getConfig(), WalkConfigGroup.class);
+        if (settings.isPrecomputed()) settings.getPrecomputed().validate();
         Class<? extends WalkTravelTime> selected = expression != null ? expression
                 : "mobis".equals(settings.getModel()) ? MobisWalkTravelTime.class : TeleportationWalkTravelTime.class;
 
@@ -47,12 +51,20 @@ public final class WalkModule extends AbstractModule {
         }
     }
 
+    /** Ordinary walking backend, also used for unmatched precomputed requests such as network access. */
+    public static RoutingModule createRoutingModule(Scenario scenario, WalkTravelTimeCalculator calculator) {
+        var params = scenario.getConfig().routing().getOrCreateModeRoutingParams(TransportMode.walk);
+        return new WalkRoutingModule(DefaultRoutingModules.createTeleportationRouter(TransportMode.walk, scenario, params), calculator);
+    }
+
     static final class WalkProvider implements Provider<RoutingModule> {
         @Inject Scenario scenario;
         @Inject WalkTravelTimeCalculator calculator;
+        @Inject Injector injector;
         @Override public RoutingModule get() {
-            var params = scenario.getConfig().routing().getOrCreateModeRoutingParams(TransportMode.walk);
-            return new WalkRoutingModule(DefaultRoutingModules.createTeleportationRouter(TransportMode.walk, scenario, params), calculator);
+            var settings = ConfigUtils.addOrGetModule(scenario.getConfig(), WalkConfigGroup.class);
+            return settings.isPrecomputed() ? PrecomputedRouting.teleportation("walk", injector.getInstance(PrecomputedRoutes.class),
+                    () -> createRoutingModule(scenario, calculator)) : createRoutingModule(scenario, calculator);
         }
     }
 }

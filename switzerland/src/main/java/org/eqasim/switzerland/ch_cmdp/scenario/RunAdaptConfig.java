@@ -15,6 +15,8 @@ import org.matsim.core.config.CommandLine.ConfigurationException;
 import org.matsim.core.config.Config;
 import org.matsim.core.config.ConfigUtils;
 import org.eqasim.switzerland.ch_cmdp.routing.walk.WalkConfigGroup;
+import org.eqasim.switzerland.ch_cmdp.routing.bike.BikeConfigGroup;
+import org.eqasim.switzerland.ch_cmdp.routing.ActiveModeRouting;
 import org.matsim.core.config.groups.*;
 import org.matsim.core.config.groups.QSimConfigGroup.VehiclesSource;
 import org.matsim.core.config.groups.ReplanningConfigGroup.StrategySettings;
@@ -172,32 +174,8 @@ public class RunAdaptConfig {
 		RoutingConfigGroup routingConfig  = config.routing();
 		routingConfig.setRoutingRandomness(3.0);
 
-		RoutingConfigGroup.TeleportedModeParams walkParams = routingConfig.getOrCreateModeRoutingParams(TransportMode.walk);
-		walkParams.setBeelineDistanceFactor(1.3);
-		walkParams.setTeleportedModeSpeed(1.3);
-
-		TravelTimeCalculatorConfigGroup ttcConfig = config.travelTimeCalculator();
-		ttcConfig.setTravelTimeGetterType("average");
-		// if routing bike in the network, we include it in the routing module
-		if (SwissConfigAdapter.routeBikeInNetwork) {
-			List<String> networkModes = new ArrayList<>(routingConfig.getNetworkModes());
-			if (!networkModes.contains(TransportMode.bike)) {
-				networkModes.add(TransportMode.bike);
-				routingConfig.setNetworkModes(networkModes);
-	    	}
-			routingConfig.removeTeleportedModeParams(TransportMode.bike);
-			// If routing bike in the network, we need to change qsim link dynamics to seepageQ
-			qsimConfigGroup.setLinkDynamics(QSimConfigGroup.LinkDynamics.SeepageQ);
-			qsimConfigGroup.setSeepModes(Collections.singletonList(TransportMode.bike));
-			qsimConfigGroup.setSeepModeStorageFree(true);
-			// ttcConfig.getAnalyzedModes().add(TransportMode.bike);
-			qsimConfigGroup.setMainModes(Arrays.asList(TransportMode.car, TransportMode.bike, "truck"));
-		} else {
-			// if not routing bike in the network, we set the beeline factor and speed for bike mode
-			RoutingConfigGroup.TeleportedModeParams bikeParams = routingConfig.getOrCreateModeRoutingParams(TransportMode.bike);
-			bikeParams.setBeelineDistanceFactor(1.4);
-			bikeParams.setTeleportedModeSpeed(4.0);
-		}
+        TravelTimeCalculatorConfigGroup ttcConfig = config.travelTimeCalculator();
+        ttcConfig.setTravelTimeGetterType("average");
 
 		//loop modes
 		ScoringConfigGroup scoringConfig = config.scoring();
@@ -265,14 +243,11 @@ public class RunAdaptConfig {
 		if (!SwissConfigAdapter.speedsFile.isEmpty()){ netCalibConfig.getFreeSpeedCalibrationConfigGroup().setObservedTripsFile(SwissConfigAdapter.speedsFile);}
 		if (!SwissConfigAdapter.speedRegionsFile.isEmpty()){ netCalibConfig.getFreeSpeedCalibrationConfigGroup().setRegionsFile(SwissConfigAdapter.speedRegionsFile);}
 
-		// walking module
-		WalkConfigGroup walking = ConfigUtils.addOrGetModule(config, WalkConfigGroup.class);
-		walking.setModel(SwissConfigAdapter.walkModel);
-		walking.setK(SwissConfigAdapter.walkK);
-		walking.setV0MetersPerSecond(SwissConfigAdapter.walkV0);
-		walking.setUphillPenalty(SwissConfigAdapter.walkUphillPenalty);
-		walking.setFlatGrade(SwissConfigAdapter.walkFlatGrade);
-		walking.setDetourFactor(SwissConfigAdapter.walkDetourFactor);
+        // Mode modules own all walking/cycling parameters and materialize consistent MATSim mode settings.
+        ConfigUtils.addOrGetModule(config, WalkConfigGroup.class).getMobis();
+        ConfigUtils.addOrGetModule(config, WalkConfigGroup.class).getTeleportation();
+        ConfigUtils.addOrGetModule(config, BikeConfigGroup.class).getTeleportation();
+        ActiveModeRouting.prepareConfig(config);
 	}
 
 }

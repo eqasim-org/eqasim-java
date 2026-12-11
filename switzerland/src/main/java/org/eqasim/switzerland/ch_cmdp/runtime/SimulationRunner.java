@@ -28,7 +28,6 @@ import org.eqasim.switzerland.ch_cmdp.transit_dwell.SampledTransitDwellQSimModul
 import org.eqasim.switzerland.ch_cmdp.routing.trucks.TruckRoutingModule;
 import org.eqasim.switzerland.ch_cmdp.utils.link_stats.DetailedLinkStatisticsModule;
 import org.eqasim.switzerland.ch_cmdp.routing.walk.WalkConfigGroup;
-import org.eqasim.switzerland.ch_cmdp.routing.walk.WalkModule;
 import org.matsim.api.core.v01.Scenario;
 import org.matsim.core.config.CommandLine;
 import org.matsim.core.config.CommandLine.ConfigurationException;
@@ -149,7 +148,6 @@ public final class SimulationRunner {
 
     /** Install walking, missing-route preparation, and the selected network/PT backends. */
     private static void configureRouting(Controler controller, RustRoutingRuntime rust, Options options) {
-        controller.addOverridingModule(new WalkModule());
         controller.addOverridingModule(new MissingTripRoutingModule());
         if (options.efficientRouting()) controller.addOverridingModule(new MemoryEfficientRoutingModule());
         if (rust != null) controller.addOverridingModule(new RustRoutingModule(rust));

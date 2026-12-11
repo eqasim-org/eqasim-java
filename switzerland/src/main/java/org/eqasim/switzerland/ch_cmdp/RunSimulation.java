@@ -18,8 +18,10 @@ import org.matsim.core.config.CommandLine.ConfigurationException;
  * <p>Optional arguments (boolean options take {@code true} or {@code false}):
  * <ul>
  *   <li>{@code --dsim-simulate-bikes}: default {@code false}. Simulate capacity-free bikes on an
- *       isolated network layer in DSim; the temporary layer is removed for final scenario export.</li>
- *   <li>{@code --teleport-bike}: default is obtained from the config. Teleport bikes at 4 m/s with distance factor 1.4, including with QSim.
+ *       isolated network layer in DSim; precomputed bikes always teleport instead.
+ *       The temporary layer is removed for final scenario export.</li>
+ *   <li>{@code --teleport-bike}: default is obtained from the config. Temporarily teleport bikes, including with QSim,
+ *       using cycling teleportation settings (defaults: 4 m/s, distance factor 1.4).
  *       Conflicts with {@code --dsim-simulate-bikes true}; teleportation leaves the network intact.</li>
  *   <li>{@code --lighten-scenario}: default {@code true}. Remove unused attributes during the run;
  *       archive and restore removed person, household and link attributes before final export.</li>
@@ -47,6 +49,9 @@ import org.matsim.core.config.CommandLine.ConfigurationException;
  * on the network, so the exported plans can be used without a separate bike-routing preparation step.
  * Final config export restores the original engine settings while preserving simulation updates.
  * {@code run_config.xml} records the runtime settings, including temporary adaptations.
+ * The {@code swissWalking} and {@code swissCycling} config groups select walk/bike routing strategies;
+ * their {@code precomputed} parameter sets supply CSV trip metrics.
+ * Network-bike link sequences are calculated on first use and reused during the run.
  */
 public class RunSimulation {
     public static void main(String[] args) throws ConfigurationException, IOException {
