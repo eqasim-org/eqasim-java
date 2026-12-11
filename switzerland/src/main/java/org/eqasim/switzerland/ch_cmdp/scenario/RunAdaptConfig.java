@@ -225,8 +225,7 @@ public class RunAdaptConfig {
 		}
 
 		// Vehicles
-		QSimConfigGroup qsimConfig = config.qsim();
-		qsimConfig.setVehiclesSource(VehiclesSource.fromVehiclesData);
+		qsimConfigGroup.setVehiclesSource(VehiclesSource.fromVehiclesData);
 		VehiclesConfigGroup vehiclesConfig = config.vehicles();
 		vehiclesConfig.setVehiclesFile(SwissConfigAdapter.prefix + "vehicles.xml.gz");
 
@@ -250,6 +249,10 @@ public class RunAdaptConfig {
         ConfigUtils.addOrGetModule(config, WalkConfigGroup.class).getTeleportation();
         ConfigUtils.addOrGetModule(config, BikeConfigGroup.class).getTeleportation();
         ActiveModeRouting.prepareConfig(config);
+
+		// stuck time
+		qsimConfigGroup.setStuckTime(60.0);
+		config.dsim().setStuckTime(60.0);
 	}
 
 }
