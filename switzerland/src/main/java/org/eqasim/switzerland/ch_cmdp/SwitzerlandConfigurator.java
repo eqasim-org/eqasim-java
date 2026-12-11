@@ -1,8 +1,9 @@
 package org.eqasim.switzerland.ch_cmdp;
 
 import org.eqasim.core.simulation.EqasimConfigurator;
-import org.eqasim.switzerland.ch_cmdp.config.SwissPTZonesConfigGroup;
+import org.eqasim.switzerland.ch_cmdp.mode_choice.costs.pt.SwissPtPricingConfigGroup;
 import org.eqasim.switzerland.ch_cmdp.mode_choice.SwissModeChoiceModule;
+import org.eqasim.switzerland.ch_cmdp.utils.pt.PtAnalysisConfigGroup;
 import org.eqasim.switzerland.ch_cmdp.routing.walk.WalkConfigGroup;
 import org.eqasim.switzerland.ch_cmdp.routing.walk.WalkModule;
 import org.eqasim.switzerland.ch_cmdp.routing.bike.BikeConfigGroup;
@@ -27,13 +28,21 @@ public class SwitzerlandConfigurator extends EqasimConfigurator {
 		super(cmd);
 		this.cmd = cmd;
 
-		registerConfigGroup(new SwissPTZonesConfigGroup(), true);
+		registerConfigGroup(new SwissPtPricingConfigGroup(), true);
 		registerConfigGroup(new WalkConfigGroup(), true);
 		registerConfigGroup(new BikeConfigGroup(), true);
+		registerConfigGroup(new PtAnalysisConfigGroup(), true);
 		registerModule(new SwissModeChoiceModule(cmd));
 		registerModule(new PrecomputedDataModule());
 		registerModule(new WalkModule());
 		registerModule(new BikeModule());
+	}
+
+	@Override
+	public void updateConfig(Config config) {
+		// the configs written before the rename call the PT pricing module ptZones
+		SwissPtPricingConfigGroup.migrateLegacyModule(config);
+		super.updateConfig(config);
 	}
 
 	@Override

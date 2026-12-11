@@ -32,6 +32,7 @@ public final class DsimIntegration2026 implements DsimIntegration {
         this.simulateBikesRequested = simulateBikes;
     }
 
+    @SuppressWarnings("deprecation")
     @Override public void adaptConfig(Config config) {
         // File-based bikes always teleport in DSim, even when an isolated layer was requested.
         boolean simulateBikes = simulateBikesRequested && !BikeConfigGroup.usesFile(config);

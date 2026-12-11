@@ -1,0 +1,48 @@
+<pricing>
+    <distanceBasedDefault>
+        <flatRatePrice value="4.08"/>
+        <pricePerKM value="0.38"/>
+        <power2Factor value="-0.00022"/>
+    </distanceBasedDefault>
+    <sbb>
+        <minimumPrice value="3.0"/>
+        <minimumPriceHalbtax value="2.20"/>
+        <priceByKMByDistanceBin distance_min="0" distance_max="4" priceByKM="0.4623" first="true"/>
+        <priceByKMByDistanceBin distance_min="5" distance_max="14" priceByKM="0.4393"/>
+        <priceByKMByDistanceBin distance_min="15" distance_max="48" priceByKM="0.3867"/>
+        <priceByKMByDistanceBin distance_min="49" distance_max="150" priceByKM="0.2755"/>
+        <priceByKMByDistanceBin distance_min="151" distance_max="2000" priceByKM="0.2670" last="true"/>
+    </sbb>
+    <authority>
+        <name value="Libero"/>
+        <zonalBased value="true"/>
+        <priceListByZone halbtax="false" prices="2.80, 4.60, 6.40"/>
+        <priceListByZone halbtax="true" prices="2.20, 2.30, 3.20"/>
+    </authority>
+    <operatorFare name="RhB Bernina">
+        <appliesTo agencies="Rhätische Bahn" routes="^(R19|RE9)$"/>
+        <tariffKmFactor value="1.9"/>
+    </operatorFare>
+    <operatorFare name="RhB">
+        <appliesTo agencies="Rhätische Bahn"/>
+        <tariffKmFactor value="1.3"/>
+    </operatorFare>
+    <distanceFare name="CarsRegionExpress" ticket="Cars Région Express">
+        <appliesTo routes="^X\d" box="3.5, 44.0, 7.2, 47.3"/>
+        <flatRatePrice value="0.913"/>
+        <pricePerKM value="0.1616"/>
+    </distanceFare>
+    <distanceFare name="TER" ticket="TER">
+        <appliesTo mode="rail" agencies="SNCF VOYAGEURS; TER AUVERGNE-RHONE-ALPES" box="3.5, 44.0, 7.2, 47.3"/>
+        <flatRatePrice value="0.819"/>
+        <pricePerKM value="0.2415"/>
+        <power2Factor value="-0.00039"/>
+        <maximumDistance value="200"/>
+        <childPrice age_max="11" factor="0.5"/>
+    </distanceFare>
+    <odFares line="Y02" ticket="Cars Région Y02" childAgeMax="9">
+        <fareClass id="zone1" price="1.60" childPrice="0.75"/>
+        <fareClass id="zone2" price="3.20"/>
+        <fareClass id="sibra" price="1.88" ticket="SIBRA"/>
+    </odFares>
+</pricing>

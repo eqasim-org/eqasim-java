@@ -2,6 +2,8 @@ package org.eqasim.switzerland.ch;
 
 import java.io.IOException;
 
+import org.eqasim.switzerland.ch_cmdp.PTLinkVolumesModule;
+import org.eqasim.switzerland.ch_cmdp.PTPassengerCountsModule;
 import org.matsim.api.core.v01.Scenario;
 import org.matsim.core.config.CommandLine;
 import org.matsim.core.config.CommandLine.ConfigurationException;

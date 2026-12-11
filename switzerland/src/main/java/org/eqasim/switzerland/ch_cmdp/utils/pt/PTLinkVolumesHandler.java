@@ -1,152 +1,140 @@
 package org.eqasim.switzerland.ch_cmdp.utils.pt;
 
-import java.io.BufferedWriter;
-import java.io.FileOutputStream;
 import java.io.IOException;
-import java.io.OutputStreamWriter;
+import java.io.Writer;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
-import java.io.OutputStream;
-import java.util.zip.GZIPOutputStream;
 
 import org.matsim.api.core.v01.Id;
+import org.matsim.api.core.v01.events.LinkEnterEvent;
 import org.matsim.api.core.v01.events.PersonEntersVehicleEvent;
 import org.matsim.api.core.v01.events.PersonLeavesVehicleEvent;
 import org.matsim.api.core.v01.events.handler.LinkEnterEventHandler;
 import org.matsim.api.core.v01.events.handler.PersonEntersVehicleEventHandler;
 import org.matsim.api.core.v01.events.handler.PersonLeavesVehicleEventHandler;
 import org.matsim.api.core.v01.network.Link;
-import org.matsim.api.core.v01.population.Person;
-import org.matsim.api.core.v01.events.LinkEnterEvent;
 import org.matsim.vehicles.Vehicle;
 
-
-public class PTLinkVolumesHandler implements PersonEntersVehicleEventHandler, PersonLeavesVehicleEventHandler, LinkEnterEventHandler {
+/**
+ * The passengers of the PT vehicles on each link, by 15-minute bin and transit route (the drivers, whose ids contain
+ * "pt_", are not passengers). Only the vehicles of the schedule are followed: one map lookup per event.
+ */
+public class PTLinkVolumesHandler
+        implements PersonEntersVehicleEventHandler, PersonLeavesVehicleEventHandler, LinkEnterEventHandler,
+        PtOutputAnalyser.Output {
 
     private static final int BIN_SIZE = 900; // 15 minutes in seconds
-    private final Map<Id<Vehicle>, TransitTripInfo> vehicleToLineRoute;
-    private final Map<Id<Vehicle>, Integer> vehicleNbPassengers = new HashMap<>();
-    private final Map<LinkBinKey, Integer> linkNbPassengers     = new HashMap<>();
 
-    public PTLinkVolumesHandler(Map<Id<Vehicle>, TransitTripInfo> vehicleToLineRoute) {
-        this.vehicleToLineRoute = vehicleToLineRoute;
+    /** A transit route of the schedule: one instance per route, so the keys compare and hash by identity. */
+    private static final class RouteInfo {
+        final String lineId;
+        final String lineName;
+        final String routeId;
+        final String routeDirection;
+        final String lineMainDirection;
+
+        RouteInfo(TransitTripInfo info) {
+            this.lineId = info.lineId;
+            this.lineName = info.lineName;
+            this.routeId = info.routeId;
+            this.routeDirection = info.routeDirection;
+            this.lineMainDirection = info.routeMainDirection;
+        }
     }
 
-    static class LinkBinKey {
-        int timeBin;
-        Id<Link> linkId;
-        String lineId;
-        String lineName;
-        String routeId;
-        String routeDirection;
-        String lineMainDirection;
+    /** A PT vehicle: its route and its current number of passengers. */
+    private static final class VehicleState {
+        final RouteInfo route;
+        int passengers;
 
-        LinkBinKey(int timeBin, Id<Link> linkId, String lineId, String lineName, String routeId, String routeDirection, String lineMainDirection){
-            this.timeBin = timeBin;
-            this.linkId = linkId;
-            this.lineId = lineId;
-            this.routeId = routeId;
-            this.lineName = lineName;
-            this.routeDirection = routeDirection;
-            this.lineMainDirection = lineMainDirection;
+        VehicleState(RouteInfo route) {
+            this.route = route;
         }
+    }
 
-        @Override
-        public boolean equals(Object o){
-            if (!(o instanceof LinkBinKey)) return false;
-            LinkBinKey l = (LinkBinKey) o;
-            return timeBin == l.timeBin && 
-                    Objects.equals(linkId, l.linkId) &&
-                    Objects.equals(lineId, l.lineId) &&
-                    Objects.equals(lineName, l.lineName) &&
-                    Objects.equals(routeId, l.routeId);
-        }
+    private record LinkBinKey(int timeBin, Id<Link> linkId, RouteInfo route) {
+    }
 
-        @Override
-        public int hashCode() {
-            return Objects.hash(timeBin, linkId, lineId, lineName, routeId);
-        }
+    private static final class Count {
+        int passengers;
+    }
+
+    private final Map<Id<Vehicle>, VehicleState> vehicles = new HashMap<>();
+    private final Map<LinkBinKey, Count> linkNbPassengers = new HashMap<>();
+
+    public PTLinkVolumesHandler(Map<Id<Vehicle>, TransitTripInfo> vehicleToLineRoute) {
+        // the vehicles of the departures of a route share its RouteInfo (as before, a line and route id is one key)
+        Map<List<String>, RouteInfo> routes = new HashMap<>();
+        vehicleToLineRoute.forEach((vehicle, info) -> vehicles.put(vehicle, new VehicleState(routes.computeIfAbsent(
+                List.of(String.valueOf(info.lineId), String.valueOf(info.lineName), String.valueOf(info.routeId)),
+                k -> new RouteInfo(info)))));
     }
 
     @Override
     public void handleEvent(LinkEnterEvent event) {
-        int timeBin = (int) event.getTime() / BIN_SIZE;
-        Id<Vehicle> vehicleId = event.getVehicleId();
-
-        int currentNbPassengers = vehicleNbPassengers.getOrDefault(vehicleId, 0);
-        
-        if (currentNbPassengers > 0){
-            TransitTripInfo lineInfo = this.vehicleToLineRoute.get(vehicleId);
-            if (lineInfo == null) {
-                return;
-            }
-            LinkBinKey currentKey   = new LinkBinKey(timeBin, event.getLinkId(), lineInfo.lineId, lineInfo.lineName, lineInfo.routeId, lineInfo.routeDirection, lineInfo.routeMainDirection);
-
-            int updatedCount = linkNbPassengers.getOrDefault(currentKey, 0) + currentNbPassengers;
-            linkNbPassengers.put(currentKey, updatedCount);
+        VehicleState vehicle = vehicles.get(event.getVehicleId());
+        if (vehicle == null || vehicle.passengers <= 0) {
+            return;
         }
+        int timeBin = (int) event.getTime() / BIN_SIZE;
+        linkNbPassengers.computeIfAbsent(new LinkBinKey(timeBin, event.getLinkId(), vehicle.route), k -> new Count())
+                .passengers += vehicle.passengers;
     }
 
     @Override
     public void handleEvent(PersonLeavesVehicleEvent event) {
-        Id<Vehicle> vehicleId = Id.create(event.getVehicleId(), Vehicle.class);
-        Id<Person> personId   = event.getPersonId();
-        if (!(personId.toString().contains("pt_"))) {
-            vehicleNbPassengers.put(vehicleId, vehicleNbPassengers.getOrDefault(vehicleId, 0) - 1);
+        VehicleState vehicle = vehicles.get(event.getVehicleId());
+        if (vehicle != null && !isDriver(event.getPersonId().toString())) {
+            vehicle.passengers--;
         }
     }
 
     @Override
     public void handleEvent(PersonEntersVehicleEvent event) {
-        Id<Vehicle> vehicleId = Id.create(event.getVehicleId(), Vehicle.class);
-        Id<Person> personId   = event.getPersonId();
-        if (!(personId.toString().contains("pt_"))) {
-            vehicleNbPassengers.put(vehicleId, vehicleNbPassengers.getOrDefault(vehicleId, 0) + 1);
+        VehicleState vehicle = vehicles.get(event.getVehicleId());
+        if (vehicle != null && !isDriver(event.getPersonId().toString())) {
+            vehicle.passengers++;
         }
     }
 
-    private String formatTime(int seconds) {
-        int hours = seconds / 3600;
-        int minutes = (seconds % 3600) / 60;
-        return String.format("%02d:%02d", hours, minutes);
+    private static boolean isDriver(String personId) {
+        return personId.contains("pt_");
     }
 
+    @Override
+    public void reset(int iteration) {
+        linkNbPassengers.clear();
+        for (VehicleState vehicle : vehicles.values()) {
+            vehicle.passengers = 0;
+        }
+    }
+
+    @Override
     public void writeCSV(String filePath) throws IOException {
-        boolean isGzipped = filePath.endsWith(".gz");
-
-        OutputStream outputStream = isGzipped
-            ? new GZIPOutputStream(new FileOutputStream(filePath))
-            : new FileOutputStream(filePath);
-
-        try (BufferedWriter writer = new BufferedWriter(new OutputStreamWriter(outputStream))) {
+        try (Writer writer = CsvOutput.open(filePath)) {
             writer.write("timeBin;linkId;lineId;lineName;routeId;route_direction;line_main_direction;passengers\n");
 
-            List<Map.Entry<LinkBinKey, Integer>> sorted = new ArrayList<>(linkNbPassengers.entrySet());
-            sorted.sort(Comparator.comparing(e -> e.getKey().timeBin));
+            List<Map.Entry<LinkBinKey, Count>> sorted = new ArrayList<>(linkNbPassengers.entrySet());
+            sorted.sort(Comparator.comparingInt(e -> e.getKey().timeBin()));
 
-            for (Map.Entry<LinkBinKey, Integer> entry : sorted) {
+            StringBuilder row = new StringBuilder(160);
+            for (Map.Entry<LinkBinKey, Count> entry : sorted) {
                 LinkBinKey key = entry.getKey();
-                int count = entry.getValue();
-
-                String formattedTime = formatTime(key.timeBin * BIN_SIZE);
-
-                writer.write(String.format(
-                    "%s;%s;%s;%s;%s;%s;%s;%d\n",
-                    formattedTime,
-                    key.linkId.toString(),
-                    key.lineId,
-                    key.lineName,
-                    key.routeId,
-                    key.routeDirection,
-                    key.lineMainDirection,
-                    count
-                ));
+                RouteInfo route = key.route();
+                row.setLength(0);
+                CsvOutput.appendTime(row, key.timeBin() * BIN_SIZE).append(';')
+                        .append(key.linkId()).append(';')
+                        .append(route.lineId).append(';')
+                        .append(route.lineName).append(';')
+                        .append(route.routeId).append(';')
+                        .append(route.routeDirection).append(';')
+                        .append(route.lineMainDirection).append(';')
+                        .append(entry.getValue().passengers).append('\n');
+                writer.append(row);
             }
         }
     }
-    
 }

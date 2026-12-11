@@ -1,5 +1,6 @@
 package org.eqasim.server.services.router.transit;
 
+import java.util.HashMap;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
@@ -37,6 +38,7 @@ import ch.sbb.matsim.routing.pt.raptor.DefaultRaptorInVehicleCostCalculator;
 import ch.sbb.matsim.routing.pt.raptor.DefaultRaptorStopFinder;
 import ch.sbb.matsim.routing.pt.raptor.DefaultRaptorTransferCostCalculator;
 import ch.sbb.matsim.routing.pt.raptor.LeastCostRaptorRouteSelector;
+import ch.sbb.matsim.routing.pt.raptor.ModeSpecificTransferCostCalculator;
 import ch.sbb.matsim.routing.pt.raptor.RaptorInVehicleCostCalculator;
 import ch.sbb.matsim.routing.pt.raptor.RaptorParameters;
 import ch.sbb.matsim.routing.pt.raptor.RaptorRouteSelector;
@@ -53,7 +55,7 @@ public class TransitRouterService {
 
 	private final RaptorRouteSelector routeSelector = new LeastCostRaptorRouteSelector();
 	private final RaptorInVehicleCostCalculator inVehicleCostCalculator = new DefaultRaptorInVehicleCostCalculator();
-	private final RaptorTransferCostCalculator transferCostCalculator = new DefaultRaptorTransferCostCalculator();
+	private final RaptorTransferCostCalculator staticTransferCostCalculator;
 	private final RaptorStopFinder stopFinder = new DefaultRaptorStopFinder(null, null);
 
 	private final Config config;
@@ -64,9 +66,13 @@ public class TransitRouterService {
 	private final TransitConfiguration configuration;
 	private final WalkConfiguration walkConfiguration;
 
-	TransitRouterService(SwissRailRaptorData data, Config config, Network network, TransitConfiguration configuration,
-			WalkConfiguration walkConfiguration, TransitSchedule schedule) {
+	private final RaptorStaticConfig staticConfig;
+
+	TransitRouterService(SwissRailRaptorData data, RaptorStaticConfig staticConfig, Config config, Network network,
+			TransitConfiguration configuration, WalkConfiguration walkConfiguration, TransitSchedule schedule) {
 		this.data = data;
+		this.staticConfig = staticConfig;
+		this.staticTransferCostCalculator = createTransferCostCalculator(staticConfig, null);
 		this.configuration = configuration;
 		this.config = config;
 		this.network = network;
@@ -95,6 +101,10 @@ public class TransitRouterService {
 
 		RaptorParameters parameters = createParameters(config, configuration, walkConfiguration, appliedUtilities,
 				schedule);
+		RaptorTransferCostCalculator transferCostCalculator = hasRequestTransferPenalties(appliedUtilities)
+				? createTransferCostCalculator(staticConfig, appliedUtilities.transfer_penalties)
+				: staticTransferCostCalculator;
+
 		SwissRailRaptor router = new SwissRailRaptor(data, person -> parameters, routeSelector, stopFinder,
 				inVehicleCostCalculator, transferCostCalculator);
 
@@ -401,6 +411,40 @@ public class TransitRouterService {
 		return response;
 	}
 
+	static private boolean hasRequestTransferPenalties(@Nullable TransitUtilities utilities) {
+		return utilities != null && utilities.transfer_penalties != null && !utilities.transfer_penalties.isEmpty();
+	}
+
+	/**
+	 * Chooses the transfer cost calculator as SwissRailRaptorModule does for the
+	 * simulation: DefaultRaptorTransferCostCalculator without mode-to-mode
+	 * penalties (it rejects them), ModeSpecificTransferCostCalculator otherwise.
+	 * The latter is the eqasim core override that charges each penalty once per
+	 * actual transfer.
+	 *
+	 * Penalties given with the request (fromMode -> toMode -> penalty) take
+	 * precedence over the static ones (config file and --raptorPenalties), so they
+	 * can be changed without restarting the server.
+	 */
+	static public RaptorTransferCostCalculator createTransferCostCalculator(RaptorStaticConfig staticConfig,
+			@Nullable Map<String, Map<String, Double>> requestPenalties) {
+		boolean hasRequestPenalties = requestPenalties != null && !requestPenalties.isEmpty();
+
+		if (!hasRequestPenalties && !staticConfig.isUseModeToModeTransferPenalty()) {
+			return new DefaultRaptorTransferCostCalculator();
+		}
+
+		if (!hasRequestPenalties) {
+			return new ModeSpecificTransferCostCalculator();
+		}
+
+		return new ModeSpecificTransferCostCalculator((fromMode, toMode, config) -> {
+			Map<String, Double> fromPenalties = requestPenalties.get(fromMode);
+			Double penalty = fromPenalties == null ? null : fromPenalties.get(toMode);
+			return penalty != null ? penalty : config.getModeToModeTransferPenalty(fromMode, toMode);
+		});
+	}
+
 	static public record WalkParameters(double beelineWalkFactor, double beelineWalkSpeed_m_s) {
 	}
 
@@ -421,7 +465,7 @@ public class TransitRouterService {
 		return new WalkParameters(beelineWalkFactor, beelineWalkSpeed_m_s);
 	}
 
-	static private RaptorParameters createParameters(Config config, TransitConfiguration configuration,
+	static RaptorParameters createParameters(Config config, TransitConfiguration configuration,
 			WalkConfiguration walkConfiguration, @Nullable TransitUtilities utilities, TransitSchedule schedule) {
 		RaptorParameters parameters = RaptorUtils.createParameters(config);
 
@@ -453,6 +497,11 @@ public class TransitRouterService {
 
 			if (utilities.tram_u_h != null) {
 				parameters.setMarginalUtilityOfTravelTime_utl_s("tram", utilities.tram_u_h / 3600.0);
+			}
+
+			if (utilities.other_u_h != null) {
+				// ferry, funicular, cable car, ...: all the schedule modes except rail, subway, bus and tram
+				EqasimRaptorUtils.setOtherModesUtility(parameters, schedule, utilities.other_u_h);
 			}
 
 			if (utilities.wait_u_h != null) {
@@ -530,7 +579,8 @@ public class TransitRouterService {
 
 		SwissRailRaptorData data = SwissRailRaptorData.create(schedule, null, staticConfig, network, null);
 
-		return new TransitRouterService(data, config, network, configuration, walkConfiguration, schedule);
+		return new TransitRouterService(data, staticConfig, config, network, configuration, walkConfiguration,
+				schedule);
 	}
 
 	static public TransitUtilities mergeUtilities(TransitUtilities globalUtilities, TransitUtilities requestUtilities) {
@@ -551,6 +601,7 @@ public class TransitRouterService {
 		copy.wait_u_h = globalUtilities.wait_u_h;
 		copy.walk_u_h = globalUtilities.walk_u_h;
 		copy.transfer_u = globalUtilities.transfer_u;
+		copy.transfer_penalties = copyPenalties(globalUtilities.transfer_penalties);
 
 		if (requestUtilities != null) {
 			if (requestUtilities.rail_u_h != null) {
@@ -584,6 +635,31 @@ public class TransitRouterService {
 			if (requestUtilities.transfer_u != null) {
 				copy.transfer_u = requestUtilities.transfer_u;
 			}
+
+			if (requestUtilities.transfer_penalties != null) {
+				if (copy.transfer_penalties == null) {
+					copy.transfer_penalties = new HashMap<>();
+				}
+
+				for (var entry : requestUtilities.transfer_penalties.entrySet()) {
+					copy.transfer_penalties.computeIfAbsent(entry.getKey(), k -> new HashMap<>())
+							.putAll(entry.getValue());
+				}
+			}
+		}
+
+		return copy;
+	}
+
+	static private Map<String, Map<String, Double>> copyPenalties(Map<String, Map<String, Double>> penalties) {
+		if (penalties == null) {
+			return null;
+		}
+
+		Map<String, Map<String, Double>> copy = new HashMap<>();
+
+		for (var entry : penalties.entrySet()) {
+			copy.put(entry.getKey(), new HashMap<>(entry.getValue()));
 		}
 
 		return copy;
