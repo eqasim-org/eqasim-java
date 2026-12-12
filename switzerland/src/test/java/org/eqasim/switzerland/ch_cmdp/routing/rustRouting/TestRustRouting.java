@@ -76,6 +76,22 @@ public class TestRustRouting {
         }
     }
 
+    @Test
+    public void lateTourAlternativesUseWalkingFallbackBeforeNativeInitialization() {
+        var router = new RustPtRoutingModule(null,
+                ignored -> List.of(PopulationUtils.createLeg("walk")));
+        for (double departure : new double[] {10_023_336., 4_294_967.295, Double.MAX_VALUE}) {
+            assertNull(router.transitLegs(request(departure)));
+            assertEquals("walk", ((Leg) router.calcRoute(request(departure)).getFirst()).getMode());
+        }
+        assertFalse(NativePtRouter.isBeyondTimeRange(90_000.));
+        assertEquals(90_000_000L, NativePtRouter.millis(90_000.));
+        for (double invalid : new double[] {-1., Double.NaN, Double.POSITIVE_INFINITY}) {
+            assertFalse(NativePtRouter.isBeyondTimeRange(invalid));
+            assertThrows(IllegalArgumentException.class, () -> NativePtRouter.millis(invalid));
+        }
+    }
+
     private static void requireNative() {
         Assume.assumeTrue(
                 "Pass -Drust.router.test.library to exercise JNI",

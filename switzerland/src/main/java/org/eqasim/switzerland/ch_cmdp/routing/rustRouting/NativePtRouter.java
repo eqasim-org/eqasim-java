@@ -67,6 +67,12 @@ final class NativePtRouter {
 
     static native void close(long handle);
 
+    /** Finite late requests cannot have a journey in this scenario's timetable. */
+    static boolean isBeyondTimeRange(double seconds) {
+        return Double.isFinite(seconds) && seconds >= 0
+                && Math.round(seconds * 1000) >= 0xffff_ffffL;
+    }
+
     static long millis(double seconds) {
         double value = Math.round(seconds * 1000);
         if (!Double.isFinite(seconds) || seconds < 0 || value >= 0xffff_ffffL)

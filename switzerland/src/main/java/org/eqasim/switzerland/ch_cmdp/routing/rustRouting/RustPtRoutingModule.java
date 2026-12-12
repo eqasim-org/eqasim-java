@@ -66,6 +66,10 @@ final class RustPtRoutingModule implements RoutingModule {
      * errors.
      */
     List<? extends PlanElement> transitLegs(RoutingRequest request) {
+        // DMC can propagate a very large elapsed time from an infeasible tour
+        // alternative. Do not overflow the native clock or wrap to another day:
+        // there is no PT service at that time, so retain the normal walk fallback.
+        if (NativePtRouter.isBeyondTimeRange(request.getDepartureTime())) return null;
         var ready = runtime.prepared();
         var snapshot = ready.snapshot();
         var routed = runtime.routeCoordinatesResult(ready.handle(), request);

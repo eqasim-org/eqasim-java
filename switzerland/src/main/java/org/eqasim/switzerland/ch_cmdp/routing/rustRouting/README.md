@@ -313,3 +313,17 @@ SwissRailRaptor and the rest of eqasim remain usable. Rust routing on an omitted
 a supplied library or runtime installation; leave `--useRustRouter` disabled if neither is available.
 Explicit missing library overrides and invalid build options remain errors, rather than silently
 ignoring a user-specified artifact.
+
+## Long-running worker memory
+
+The bundled Linux and Windows libraries include RustRouter's retained-workspace
+fix (source revision `9c948d9a4e20555bf531abf7c3c3c88665feef85`). After a query
+finishes, oversized frontier rows and reconstruction arenas are released instead
+of keeping every historical peak in each MATSim worker. Active search and routing
+objectives are unchanged. The platform `build.properties` files record the exact
+source revision and binary checksums; no Rust compiler is needed at runtime.
+
+Native workspaces are outside the Java heap. Leave room for them, JVM overhead
+and the calling process when setting `-Xmx` relative to a job's total memory.
+Finite departure times beyond the native unsigned-millisecond clock follow the
+existing walking fallback; invalid negative or nonfinite clocks remain errors.
