@@ -54,7 +54,7 @@ final class RustTimetableSnapshot {
                     for (var stop : route.getStops())
                         served.put(stop.getStopFacility().getId(), stop.getStopFacility());
         stops = served.values().toArray(TransitStopFacility[]::new);
-        // The native backend requires a static schedule; share these values across routing workers.
+        // Each native timetable version is immutable and shared across routing workers.
         stopAccessSeconds = new double[stops.length];
         stopEgressSeconds = new double[stops.length];
         for (int i = 0; i < stops.length; i++) {

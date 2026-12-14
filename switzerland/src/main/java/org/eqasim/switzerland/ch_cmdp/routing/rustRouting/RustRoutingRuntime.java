@@ -13,6 +13,9 @@ import org.matsim.core.controler.listener.StartupListener;
 import org.matsim.core.events.handler.BasicEventHandler;
 import org.matsim.pt.router.TransitScheduleChangedEvent;
 
+import org.eqasim.switzerland.ch_cmdp.routing.adaptive_schedule.AdaptiveScheduleState;
+import java.util.concurrent.locks.ReentrantReadWriteLock;
+import java.util.function.Function;
 import java.nio.file.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -25,6 +28,11 @@ public final class RustRoutingRuntime
     record Prepared(long handle, RustTimetableSnapshot snapshot) {}
 
     private final CompletableFuture<Prepared> preparation;
+    private final AdaptiveScheduleState adaptive;
+    private final long initialVersion;
+    private final ReentrantReadWriteLock timetableLock = new ReentrantReadWriteLock();
+    private volatile Prepared current;
+    private volatile long currentVersion = -1, generation, currentGeneration = -1;
     private final AtomicBoolean closed = new AtomicBoolean();
     final RustRoutingConfigGroup settings;
     // Striped counters avoid serializing MATSim's concurrent routing workers.
@@ -39,54 +47,33 @@ public final class RustRoutingRuntime
     public RustRoutingRuntime(Scenario scenario, RustRoutingConfigGroup settings) {
         this.settings = settings;
         RustRoutingModule.validate(scenario.getConfig(), settings);
-        var executor =
-                Executors.newSingleThreadExecutor(
-                        r -> {
-                            Thread thread = new Thread(r, "rust-pt-preprocessing");
-                            thread.setDaemon(true);
-                            return thread;
-                        });
-        preparation =
-                CompletableFuture.supplyAsync(
-                        () -> {
-                            Path file = null;
-                            long start = System.nanoTime();
-                            try {
-                                // Acquisition/compilation is also asynchronous on the first run.
-                                NativePtRouter.load(scenario.getConfig(), settings);
-                                LOG.info(
-                                        "Preparing shared Rust PT timetable from the loaded"
-                                                + " scenario");
-                                var snapshot = new RustTimetableSnapshot(scenario);
-                                file = Files.createTempFile("eqasim-rust-timetable-", ".bin");
-                                snapshot.write(file);
-                                long handle =
-                                        NativePtRouter.open(file.toString(), snapshot.costsJson());
-                                LOG.info(
-                                        "Rust PT router ready: {} stops, {} departures, {} s;"
-                                                + " existing MATSim workers share the timetable",
-                                        snapshot.stops.length,
-                                        snapshot.trips.size(),
-                                        (System.nanoTime() - start) / 1e9);
-                                LOG.info("Rust coordinate routing: {}", NativePtRouter.hasCoordinates ? "native" : "legacy Java endpoints");
-                                LOG.info("Rust coordinate heuristics supported: {}; budget={}, wait trigger={} s, journey trigger={} s, quality radius={} m",
-                                        NativePtRouter.hasCoordinatePolicy, settings.coordinateWorkBudget,
-                                        settings.qualityWaitSeconds, settings.qualityJourneySeconds, settings.qualityRadiusMeters);
-                                return new Prepared(handle, snapshot);
-                            } catch (Exception e) {
-                                throw new CompletionException(
-                                        "Cannot initialize Rust PT routing", e);
-                            } finally {
-                                if (file != null)
-                                    try {
-                                        Files.deleteIfExists(file);
-                                    } catch (Exception e) {
-                                        LOG.warn("Cannot delete temporary timetable {}", file, e);
-                                    }
-                            }
-                        },
-                        executor);
+        adaptive = AdaptiveScheduleState.get(scenario);
+        var initial = adaptive.snapshot();
+        initialVersion = initial.version();
+        var executor = Executors.newSingleThreadExecutor(r -> {
+            var thread = new Thread(r, "rust-pt-preprocessing"); thread.setDaemon(true); return thread;
+        });
+        preparation = CompletableFuture.supplyAsync(() -> prepare(adaptive.routingScenario(initial)), executor);
         executor.shutdown();
+    }
+
+    /** Native open builds a fresh immutable timetable; no Rust compiler or changed binary protocol is needed. */
+    private Prepared prepare(Scenario scenario) {
+        Path file = null; long started = System.nanoTime();
+        try {
+            NativePtRouter.load(scenario.getConfig(), settings);
+            var snapshot = new RustTimetableSnapshot(scenario);
+            file = Files.createTempFile("eqasim-rust-timetable-", ".bin"); snapshot.write(file);
+            long handle = NativePtRouter.open(file.toString(), snapshot.costsJson());
+            LOG.info("Rust PT timetable ready: {} stops, {} departures, {} seconds", snapshot.stops.length,
+                    snapshot.trips.size(), (System.nanoTime() - started) / 1e9);
+            return new Prepared(handle, snapshot);
+        } catch (Exception e) {
+            throw new IllegalStateException("Cannot initialize Rust PT timetable", e);
+        } finally {
+            if (file != null) try { Files.deleteIfExists(file); }
+            catch (Exception e) { LOG.warn("Cannot delete temporary timetable {}", file, e); }
+        }
     }
 
     /** Eager readiness barrier for long-lived tools that do not create a simulation controller. */
@@ -100,10 +87,32 @@ public final class RustRoutingRuntime
 
     Prepared prepared() {
         if (closed.get()) throw new IllegalStateException("Rust PT router is closed");
+        var snapshot = adaptive.snapshot();
+        if (current != null && currentVersion == snapshot.version() && currentGeneration == generation) return current;
+        timetableLock.writeLock().lock();
         try {
-            return preparation.join();
-        } catch (CompletionException e) {
-            throw new IllegalStateException("Rust PT preprocessing failed", e.getCause());
+            if (closed.get()) throw new IllegalStateException("Rust PT router is closed");
+            snapshot = adaptive.snapshot();
+            if (current == null) { current = preparation.join(); currentVersion = initialVersion; currentGeneration = 0; }
+            if (currentVersion != snapshot.version() || currentGeneration != generation) {
+                var replacement = prepare(adaptive.routingScenario(snapshot));
+                var previous = current;
+                current = replacement; currentVersion = snapshot.version(); currentGeneration = generation;
+                NativePtRouter.close(previous.handle());
+            }
+            return current;
+        } finally { timetableLock.writeLock().unlock(); }
+    }
+
+    /** Protect native queries AND conversion against replacement/close of the timetable they reference. */
+    <T> T withTimetable(Function<Prepared, T> query) {
+        while (true) {
+            var ready = prepared();
+            timetableLock.readLock().lock();
+            try {
+                if (closed.get()) throw new IllegalStateException("Rust PT router is closed");
+                if (ready == current) return query.apply(ready);
+            } finally { timetableLock.readLock().unlock(); }
         }
     }
 
@@ -127,7 +136,7 @@ public final class RustRoutingRuntime
     }
     CoordinateResult routeCoordinatesResult(long handle, org.matsim.core.router.RoutingRequest request) {
         if (!NativePtRouter.hasCoordinates)
-            return new CoordinateResult(LegacyRustEndpoints.route(prepared().snapshot(), this, handle, request), false);
+            return new CoordinateResult(LegacyRustEndpoints.route(current.snapshot(), this, handle, request), false);
         var from = request.getFromFacility().getCoord();
         var to = request.getToFacility().getCoord();
         long started = System.nanoTime();
@@ -164,11 +173,8 @@ public final class RustRoutingRuntime
     }
 
     @Override
-    public void handleEvent(Event event) {
-        if (event instanceof TransitScheduleChangedEvent)
-            throw new IllegalStateException(
-                    "Rust PT routing requires a static schedule; disable it when modifying the"
-                            + " timetable during simulation");
+    public synchronized void handleEvent(Event event) {
+        if (event instanceof TransitScheduleChangedEvent) generation++;
     }
 
     @Override
@@ -184,14 +190,13 @@ public final class RustRoutingRuntime
     @Override
     public void close() {
         if (!closed.compareAndSet(false, true)) return;
-        // Always release a handle even when shutdown races the background preparation.
-        preparation.whenComplete(
-                (ready, failure) -> {
-                    if (ready != null) NativePtRouter.close(ready.handle());
-                    else
-                        LOG.debug(
-                                "Failed PT initialization has no native handle to release",
-                                failure);
-                });
+        // Shutdown waits for active native queries and also covers unfinished initial preparation.
+        preparation.whenComplete((ready, failure) -> {
+            timetableLock.writeLock().lock();
+            try {
+                if (current != null) NativePtRouter.close(current.handle());
+                else if (ready != null) NativePtRouter.close(ready.handle());
+            } finally { timetableLock.writeLock().unlock(); }
+        });
     }
 }

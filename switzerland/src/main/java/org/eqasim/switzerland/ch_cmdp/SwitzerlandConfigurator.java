@@ -1,6 +1,7 @@
 package org.eqasim.switzerland.ch_cmdp;
 
 import org.eqasim.core.simulation.EqasimConfigurator;
+import org.eqasim.switzerland.ch_cmdp.routing.adaptive_schedule.*;
 import org.eqasim.switzerland.ch_cmdp.mode_choice.costs.pt.SwissPtPricingConfigGroup;
 import org.eqasim.switzerland.ch_cmdp.mode_choice.SwissModeChoiceModule;
 import org.eqasim.switzerland.ch_cmdp.utils.pt.PtAnalysisConfigGroup;
@@ -31,11 +32,13 @@ public class SwitzerlandConfigurator extends EqasimConfigurator {
 		registerConfigGroup(new SwissPtPricingConfigGroup(), true);
 		registerConfigGroup(new WalkConfigGroup(), true);
 		registerConfigGroup(new BikeConfigGroup(), true);
+		registerConfigGroup(new AdaptiveScheduleConfigGroup(), false);
 		registerConfigGroup(new PtAnalysisConfigGroup(), true);
 		registerModule(new SwissModeChoiceModule(cmd));
 		registerModule(new PrecomputedDataModule());
 		registerModule(new WalkModule());
 		registerModule(new BikeModule());
+		registerModule(new AdaptiveScheduleModule());
 	}
 
 	@Override

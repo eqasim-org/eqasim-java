@@ -26,7 +26,12 @@ final class RustPtRoutingModule implements RoutingModule {
 
     @Override
     public List<? extends PlanElement> calcRoute(RoutingRequest request) {
-        var legs = transitLegs(request);
+        if (NativePtRouter.isBeyondTimeRange(request.getDepartureTime())) return walk.calcRoute(request);
+        return runtime.withTimetable(ready -> calcRoute(request, ready));
+    }
+
+    private List<? extends PlanElement> calcRoute(RoutingRequest request, RustRoutingRuntime.Prepared ready) {
+        var legs = transitLegs(request, ready);
         if (legs == null) return walk.calcRoute(request);
         List<PlanElement> result = new ArrayList<>(legs.size() * 2);
         Leg previous = null;
@@ -34,7 +39,7 @@ final class RustPtRoutingModule implements RoutingModule {
             Leg leg = (Leg) element;
             if (previous != null) {
                 TransitStopFacility stop;
-                var schedule = runtime.prepared().snapshot().scenario.getTransitSchedule();
+                var schedule = ready.snapshot().scenario.getTransitSchedule();
                 if (previous.getRoute() instanceof TransitPassengerRoute route)
                     stop = schedule.getFacilities().get(route.getEgressStopId());
                 else if (leg.getRoute() instanceof TransitPassengerRoute route)
@@ -42,8 +47,7 @@ final class RustPtRoutingModule implements RoutingModule {
                 else stop = null;
                 var coord =
                         stop == null
-                                ? runtime.prepared()
-                                        .snapshot()
+                                ? ready.snapshot()
                                         .scenario
                                         .getNetwork()
                                         .getLinks()
@@ -70,7 +74,10 @@ final class RustPtRoutingModule implements RoutingModule {
         // alternative. Do not overflow the native clock or wrap to another day:
         // there is no PT service at that time, so retain the normal walk fallback.
         if (NativePtRouter.isBeyondTimeRange(request.getDepartureTime())) return null;
-        var ready = runtime.prepared();
+        return runtime.withTimetable(ready -> transitLegs(request, ready));
+    }
+
+    private List<Leg> transitLegs(RoutingRequest request, RustRoutingRuntime.Prepared ready) {
         var snapshot = ready.snapshot();
         var routed = runtime.routeCoordinatesResult(ready.handle(), request);
         double[] journey = routed.data();
