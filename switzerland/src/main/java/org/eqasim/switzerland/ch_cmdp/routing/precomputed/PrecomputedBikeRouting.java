@@ -1,7 +1,6 @@
 package org.eqasim.switzerland.ch_cmdp.routing.precomputed;
 
 import java.util.List;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import org.matsim.api.core.v01.network.Link;
@@ -17,9 +16,10 @@ import org.matsim.vehicles.Vehicle;
 final class PrecomputedBikeRouting implements RoutingModule {
     private final PrecomputedRoutes data;
     private final RoutingModule router;
-    private PrecomputedRoutes.Entry current;
+    private int row = -1;
+    private CachedBikePath deferred;
 
-    PrecomputedBikeRouting(PrecomputedRoutes data, ConcurrentHashMap<PrecomputedRoutes.Entry, CachedBikePath> paths,
+    PrecomputedBikeRouting(PrecomputedRoutes data, PrecomputedBikeRoutes.Paths paths,
             Function<LeastCostPathCalculatorFactory, RoutingModule> build, LeastCostPathCalculatorFactory factory) {
         this.data = data;
         router = build.apply((network, costs, times) -> new LeastCostPathCalculator() {
@@ -30,44 +30,51 @@ final class PrecomputedBikeRouting implements RoutingModule {
                 return delegate;
             }
 
-            private Path route(int from, int to, boolean linkQuery, Node fromNode, Supplier<Path> calculate) {
-                if (current == null) return calculate.get();
-                var cached = paths.get(current);
+            private Path route(int from, int to, boolean linkQuery, Supplier<Path> calculate) {
+                if (row < 0) return calculate.get();
+                var cached = paths.rows.get(row);
                 if (cached == null || !cached.matches(from, to, linkQuery)) {
-                    cached = paths.compute(current, (entry, existing) -> {
-                        if (existing != null && existing.matches(from, to, linkQuery)) return existing;
-                        Path path = calculate.get();
-                        return path == null ? null : new CachedBikePath(from, to, linkQuery, path);
-                    });
+                    synchronized (paths.lock(row)) {
+                        cached = paths.rows.get(row);
+                        if (cached == null || !cached.matches(from, to, linkQuery)) {
+                            Path path = calculate.get();
+                            paths.rows.set(row, path == null ? null : new CachedBikePath(from, to, linkQuery, path));
+                            return path;
+                        }
+                    }
                 }
-                return cached == null ? null : cached.restore(network, fromNode);
+                // Both MATSim 2026 network modules construct the vehicle leg and optional access/egress.
+                // Defer intermediate IDs until that leg exists, so MATSim never traverses them for distance.
+                deferred = cached;
+                return new Path(List.of(), List.of(), data.bikeTime(row), 0);
             }
 
             @Override public Path calcLeastCostPath(Node from, Node to, double time, Person person, Vehicle vehicle) {
-                return route(from.getId().index(), to.getId().index(), false, from,
+                return route(from.getId().index(), to.getId().index(), false,
                         () -> delegate().calcLeastCostPath(from, to, time, person, vehicle));
             }
 
             @Override public Path calcLeastCostPath(Link from, Link to, double time, Person person, Vehicle vehicle) {
-                return route(from.getId().index(), to.getId().index(), true, from.getToNode(),
+                return route(from.getId().index(), to.getId().index(), true,
                         () -> delegate().calcLeastCostPath(from, to, time, person, vehicle));
             }
         });
     }
 
     @Override public List<? extends PlanElement> calcRoute(RoutingRequest request) {
-        current = data.find("bike", request);
+        row = data.find("bike", request);
         try {
             var result = router.calcRoute(request);
-            if (current != null && result != null) applyMetrics(result, request, current);
+            if (result != null) applyMetrics(result, request);
             return result;
         } finally {
-            current = null;
+            deferred = null;
+            row = -1;
         }
     }
 
     /** Assign CSV metrics directly to the bike leg; access/egress retain their independently computed metrics. */
-    private static void applyMetrics(List<? extends PlanElement> elements, RoutingRequest request, PrecomputedRoutes.Entry entry) {
+    private void applyMetrics(List<? extends PlanElement> elements, RoutingRequest request) {
         Leg bike = null;
         for (var element : elements) {
             if (element instanceof Leg leg) {
@@ -81,9 +88,8 @@ final class PrecomputedBikeRouting implements RoutingModule {
             }
         }
         if (bike == null) throw new IllegalStateException("Expected one network-bike leg");
-        bike.setTravelTime(entry.time); bike.getRoute().setTravelTime(entry.time);
-        bike.getRoute().setDistance(entry.distance);
-        bike.getAttributes().putAttribute(PrecomputedRoutes.PRECOMPUTED, true);
+        if (deferred != null) deferred.apply((NetworkRoute) bike.getRoute());
+        data.apply(bike, row, request);
         double now = request.getDepartureTime();
         for (var element : elements) {
             if (element instanceof Leg leg) {

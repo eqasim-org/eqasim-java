@@ -57,7 +57,7 @@ are static. Provide separate rows for different directions and trips, including
 alternatives for trips initially made by car or PT. IDs preserve case and leading
 zeros. Metrics must be finite, nonnegative, and representable as floats. Duplicate
 person/trip keys, missing required columns, and malformed rows fail initialization
-with the file and line number. Additional columns are allowed.
+with the file and record number. Additional columns are allowed.
 
 `trip_id` is the origin main activity's `trip_id` attribute, following MATSim's
 trip-attribute convention and the population-routing preprocessing tools. Missing
@@ -65,22 +65,28 @@ IDs are assigned the **zero-based index among trips between main activities**
 (`0`, `1`, ...), separately for each plan. Existing IDs are kept. The scenario
 cleaner and normal plan copying preserve them. Changing activity sequences or
 locations requires regenerating the data. New cloned-person IDs need their own
-rows or use normal routing.
+rows or use the teleportation fallback.
 
 Both facility IDs must match the current request. Coordinate-only activities
 without facility IDs cannot match. Unmatched persons, trips, or endpoints use
-the configured teleportation fallback (or the network router for routed bikes); network access/egress walking with different endpoints therefore
-does not consume full-trip walking metrics.
+the selected mode's teleportation speed and distance factor for both metrics.
+Network bikes still need a link sequence, even on a miss. Access/egress walks
+use ordinary walking teleportation independently of any full-trip CSV row.
 
 ## Runtime behavior
 
-Files are loaded once into shared tables using float metrics and MATSim ID
-references. Walk and teleported-bike hits immediately produce fresh generic routes.
-There is no per-query I/O or per-thread copy of the metric tables.
+Each file is streamed once into arrays of float metrics and integer MATSim IDs.
+Sequential trip IDs use direct indexing. Sparse or custom IDs retain exact string
+matching within the person. The two tables can share identical person offsets
+and facility pairs. They also support different coverage and row order.
+All workers share the tables. Walk and teleported-bike hits immediately produce
+fresh generic routes. Existing full walk and bike legs also receive current
+metrics at initialization while keeping their routes and vehicle IDs.
 
-For network bikes, only the network path search is cached as integer link-ID
-indices, shared across workers and iterations for that person/trip. Concurrent
-first requests calculate one path. MATSim constructs the itinerary on every
+For matching network bikes, an indexed cache stores the intermediate link IDs
+per bike row across workers and iterations. Concurrent first requests calculate
+one path. Subsequent requests copy the IDs directly to a fresh route, skipping
+link and node reconstruction. MATSim constructs the itinerary on every
 request, computing access/egress with the normal teleportation settings at the
 requested departure time. No access/egress legs, times, distances, or interaction
 activities are cached. Changed network access/egress links trigger a new path

@@ -10,6 +10,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 import java.util.zip.GZIPOutputStream;
 import org.eqasim.switzerland.ch_cmdp.SwitzerlandConfigurator;
+import org.eqasim.switzerland.ch_cmdp.routing.ActiveModeRouting;
 import org.eqasim.switzerland.ch_cmdp.routing.bike.*;
 import org.eqasim.switzerland.ch_cmdp.routing.walk.WalkConfigGroup;
 import org.eqasim.switzerland.ch_cmdp.memory.ScenarioAttributeCleaner;
@@ -19,6 +20,8 @@ import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 import org.matsim.api.core.v01.*;
+import org.matsim.api.core.v01.network.Link;
+import org.matsim.api.core.v01.network.Network;
 import org.matsim.api.core.v01.population.*;
 import org.matsim.core.config.*;
 import org.matsim.core.controler.AbstractModule;
@@ -30,8 +33,11 @@ import org.matsim.core.population.routes.RouteUtils;
 import org.matsim.core.router.*;
 import org.matsim.core.router.util.LeastCostPathCalculator.Path;
 import org.matsim.core.scenario.ScenarioUtils;
+import org.matsim.core.utils.timing.TimeInterpretation;
 import org.matsim.facilities.*;
 import org.matsim.utils.objectattributes.attributable.AttributesImpl;
+import org.matsim.vehicles.VehicleType;
+import org.matsim.vehicles.VehicleUtils;
 
 public class TestPrecomputedRouting {
     private static final String HEADER = "person_id,trip_id,origin_facility_id,destination_facility_id,distance_m,travel_time_s\n";
@@ -346,5 +352,190 @@ public class TestPrecomputedRouting {
             assertEquals(expected.getTravelTime().seconds(), actual.getTravelTime().seconds(), 0);
         }
         assertSame(injector.getInstance(PrecomputedRoutes.class), injector.getInstance(PrecomputedRoutes.class));
+    }
+
+    @Test public void independentTablesHandleUnsortedRowsSparseAndTextKeys() throws Exception {
+        var scenario = scenario(HEADER + "a,1,f,g,11,21\nb,01,f,g,12,22\na,0,g,h,13,23\n"
+                + "b,1,f,g,14,24\nb,9000000000,f,g,15,25\nb,\"x,y\",f,g,16,26\n", true);
+        var bike = temporary.newFile("bike.csv");
+        Files.writeString(bike.toPath(), "\uFEFFtravel_time_s,extra,distance_m,origin_facility_id,destination_facility_id,trip_id,person_id\n"
+                + "52027.79602823432,ignored,15608.338808470296,f,h,1,a\n0,,0,f,g,0,c\n");
+        ConfigUtils.addOrGetModule(scenario.getConfig(), BikeConfigGroup.class).getPrecomputed().setFile(bike.getName());
+        var data = new PrecomputedRoutes(scenario);
+        var walk = PrecomputedRouting.teleportation("walk", data, () -> { throw new AssertionError(); });
+        for (String[] row : new String[][] {{"a","1","21"}, {"b","01","22"}, {"b","1","24"},
+                {"b","9000000000","25"}, {"b","x,y","26"}}) {
+            var leg = (Leg) walk.calcRoute(request(row[0], row[1], "f", "g", 0)).getFirst();
+            assertEquals(Double.parseDouble(row[2]), leg.getTravelTime().seconds(), 0);
+        }
+        assertEquals(23, ((Leg) walk.calcRoute(request("a", "0", "g", "h", 0)).getFirst()).getTravelTime().seconds(), 0);
+        assertEquals(-1, data.find("walk", request("a", "01", "f", "g", 0)));
+        assertEquals(-1, data.find("walk", request("c", "0", "f", "g", 0)));
+        assertEquals(-1, data.find("bike", request("a", "1", "f", "g", 0)));
+        var router = PrecomputedRouting.teleportation("bike", data, () -> { throw new AssertionError(); });
+        var longTrip = (Leg) router.calcRoute(request("a", "1", "f", "h", 0)).getFirst();
+        assertEquals((float) 52027.79602823432, longTrip.getTravelTime().seconds(), 0);
+        assertEquals((float) 15608.338808470296, longTrip.getRoute().getDistance(), 0);
+        assertEquals(0, ((Leg) router.calcRoute(request("c", "0", "f", "g", 0)).getFirst()).getTravelTime().seconds(), 0);
+    }
+
+    @Test public void missingBikeMetricsUseFullTripTeleportationEvenWithNetworkLinks() throws Exception {
+        var scenario = scenario(HEADER + "p,0,home,elsewhere,1,2\n", false);
+        var config = scenario.getConfig();
+        var bike = ConfigUtils.addOrGetModule(config, BikeConfigGroup.class);
+        bike.getPrecomputed().setRouted(true);
+        bike.getTeleportation().setDistanceFactor(1.6);
+        bike.getTeleportation().setSpeed(3);
+        ActiveModeRouting.prepareConfig(config);
+        var data = new PrecomputedRoutes(scenario);
+        var router = cachedRouter(new PrecomputedBikeRoutes(data), new AtomicInteger(), TestPrecomputedRouting::networkItinerary);
+        var req = request("p", "0", "home", "work", 100);
+        var end = FacilitiesUtils.createActivityFacilities().getFactory().createActivityFacility(
+                Id.create("work", ActivityFacility.class), new Coord(350, 400), Id.createLinkId("l2"));
+        var legs = TripStructureUtils.getLegs(router.calcRoute(DefaultRoutingRequest.of(req.getFromFacility(), end,
+                100, req.getPerson(), req.getAttributes())));
+        assertEquals(10, legs.getFirst().getTravelTime().seconds(), 0);
+        var leg = legs.getLast();
+        assertEquals(800, leg.getRoute().getDistance(), 0);
+        assertEquals(266, leg.getTravelTime().seconds(), 0);
+        assertEquals(266, leg.getRoute().getTravelTime().seconds(), 0);
+        assertNull(leg.getAttributes().getAttribute(PrecomputedRoutes.PRECOMPUTED));
+        assertEquals(List.of(Id.createLinkId("l1")), ((NetworkRoute) leg.getRoute()).getLinkIds());
+    }
+
+    @Test public void refreshesExistingInputLegsWithoutChangingTheirRoutesOrAccessWalks() throws Exception {
+        var scenario = scenario(HEADER + "p,0,home,work,101,201\np,1,work,home,102,202\n", false);
+        var population = scenario.getPopulation();
+        var person = population.getFactory().createPerson(Id.createPersonId("p"));
+        var plan = population.getFactory().createPlan();
+        var home = facility("home", "l0");
+        var work = facility("work", "l2");
+        scenario.getActivityFacilities().addActivityFacility(home);
+        scenario.getActivityFacilities().addActivityFacility(work);
+        plan.addActivity(PopulationUtils.createActivityFromFacilityId("home", home.getId()));
+        var chain = networkItinerary();
+        var access = (Leg) chain.getFirst();
+        var bike = (Leg) chain.getLast();
+        var route = bike.getRoute();
+        plan.addLeg(access);
+        plan.addActivity((Activity) chain.get(1));
+        plan.addLeg(bike);
+        plan.addActivity(PopulationUtils.createActivityFromFacilityId("work", work.getId()));
+        var walk = PopulationUtils.createLeg("walk");
+        walk.setRoute(RouteUtils.createGenericRouteImpl(work.getLinkId(), home.getLinkId()));
+        walk.setTravelTime(1000);
+        plan.addLeg(walk);
+        plan.addActivity(PopulationUtils.createActivityFromFacilityId("home", home.getId()));
+        person.addPlan(plan);
+        population.addPerson(person);
+        new PrecomputedRoutes(scenario);
+        assertSame(route, bike.getRoute());
+        assertEquals(101, route.getDistance(), 0);
+        assertEquals(201, bike.getTravelTime().seconds(), 0);
+        assertEquals(10, access.getTravelTime().seconds(), 0);
+        assertEquals(102, walk.getRoute().getDistance(), 0);
+        assertEquals(202, walk.getTravelTime().seconds(), 0);
+    }
+
+    @Test public void cachedLinksSurviveMatSimAccessAndEgressAndChangedEndpoints() throws Exception {
+        var scenario = scenario(HEADER + "p,0,home,work,1250,300.5\n", false);
+        var config = scenario.getConfig();
+        ConfigUtils.addOrGetModule(config, BikeConfigGroup.class).getPrecomputed().setRouted(true);
+        ActiveModeRouting.prepareConfig(config);
+        config.routing().setAccessEgressType(org.matsim.core.config.groups.RoutingConfigGroup.AccessEgressType.accessEgressModeToLink);
+        var network = scenario.getNetwork();
+        for (int i = 0; i < 5; i++) NetworkUtils.createAndAddNode(network, Id.createNodeId(i), new Coord(i * 100, 0));
+        for (int i = 0; i < 4; i++) {
+            var link = NetworkUtils.createAndAddLink(network, Id.createLinkId("l" + i), network.getNodes().get(Id.createNodeId(i)),
+                    network.getNodes().get(Id.createNodeId(i + 1)), 100, 10, 1000, 1);
+            link.setAllowedModes(Set.of("bike"));
+        }
+        var data = new PrecomputedRoutes(scenario);
+        var choose = new MultimodalLinkChooser() {
+            @Override public Link decideAccessLink(RoutingRequest request, String mode, Network net) {
+                return net.getLinks().get(request.getFromFacility().getLinkId());
+            }
+            @Override public Link decideEgressLink(RoutingRequest request, String mode, Network net) {
+                return net.getLinks().get(request.getToFacility().getLinkId());
+            }
+        };
+        var walk = PrecomputedRouting.teleportation("walk", data, () -> DefaultRoutingModules.createTeleportationRouter(
+                "walk", scenario, config.routing().getTeleportedModeParams().get("walk")));
+        var searches = new AtomicInteger();
+        var router = new PrecomputedBikeRoutes(data).wrap(factory ->
+                DefaultRoutingModules.createAccessEgressNetworkRouter("bike",
+                        factory.createPathCalculator(network, null, null), scenario, network, walk,
+                        TimeInterpretation.create(config), choose),
+                (net, costs, times) -> (from, to, time, person, vehicle) -> {
+                    searches.incrementAndGet();
+                    var links = new ArrayList<Link>();
+                    links.add(net.getLinks().get(Id.createLinkId("l1")));
+                    if (to.getId().equals(Id.createNodeId(3))) links.add(net.getLinks().get(Id.createLinkId("l2")));
+                    return new Path(List.of(from, to), links, 66, 77);
+                });
+        var req = request("p", "0", "home", "work", 500);
+        var vehicles = scenario.getVehicles();
+        var type = vehicles.getFactory().createVehicleType(Id.create("bike", VehicleType.class));
+        type.setNetworkMode("bike");
+        vehicles.addVehicleType(type);
+        var vehicleId = Id.createVehicleId("p:bike");
+        vehicles.addVehicle(vehicles.getFactory().createVehicle(vehicleId, type));
+        VehicleUtils.insertVehicleIdsIntoAttributes(req.getPerson(), Map.of("bike", vehicleId));
+        var start = FacilitiesUtils.createActivityFacilities().getFactory().createActivityFacility(
+                Id.create("home", ActivityFacility.class), new Coord(50, 40), Id.createLinkId("l0"));
+        for (int i = 0; i < 4; i++) {
+            int last = i < 2 ? 2 : 3;
+            var end = FacilitiesUtils.createActivityFacilities().getFactory().createActivityFacility(
+                    Id.create("work", ActivityFacility.class), new Coord(last * 100 + 50, 50), Id.createLinkId("l" + last));
+            double departure = 500 + i * 100;
+            var legs = TripStructureUtils.getLegs(router.calcRoute(DefaultRoutingRequest.of(start, end,
+                    departure, req.getPerson(), req.getAttributes())));
+            assertEquals(3, legs.size());
+            var bike = legs.get(1);
+            var route = (NetworkRoute) bike.getRoute();
+            assertEquals(77, route.getTravelCost(), 0);
+            assertEquals(vehicleId, route.getVehicleId());
+            assertEquals(1250, route.getDistance(), 0);
+            assertEquals(300.5, bike.getTravelTime().seconds(), 0);
+            assertEquals(last == 2 ? List.of(Id.createLinkId("l1")) : List.of(Id.createLinkId("l1"), Id.createLinkId("l2")),
+                    route.getLinkIds());
+            assertEquals(departure + legs.getFirst().getTravelTime().seconds() + 300.5,
+                    legs.getLast().getDepartureTime().seconds(), 0);
+            assertEquals(1 + i / 2, searches.get());
+        }
+    }
+
+    @Test public void staleWalkAndBikeMetricsFallBackToTheirOwnTeleportationSettings() throws Exception {
+        var scenario = scenario(HEADER, false);
+        var config = scenario.getConfig();
+        var walk = ConfigUtils.addOrGetModule(config, WalkConfigGroup.class).getTeleportation();
+        walk.setSpeed(1.5);
+        walk.setDistanceFactor(1.2);
+        var bike = ConfigUtils.addOrGetModule(config, BikeConfigGroup.class).getTeleportation();
+        bike.setSpeed(4);
+        bike.setDistanceFactor(1.6);
+        ActiveModeRouting.prepareConfig(config);
+        var factory = scenario.getPopulation().getFactory();
+        var person = factory.createPerson(Id.createPersonId("fallback"));
+        var plan = factory.createPlan();
+        plan.addActivity(factory.createActivityFromCoord("home", new Coord(0, 0)));
+        for (String mode : List.of("walk", "bike")) {
+            var leg = factory.createLeg(mode);
+            leg.setRoute(RouteUtils.createGenericRouteImpl(Id.createLinkId("l0"), Id.createLinkId("l2")));
+            leg.setTravelTime(9999);
+            leg.getAttributes().putAttribute(PrecomputedRoutes.PRECOMPUTED, true);
+            plan.addLeg(leg);
+            plan.addActivity(factory.createActivityFromCoord("work",
+                    mode.equals("walk") ? new Coord(300, 400) : new Coord(0, 0)));
+        }
+        person.addPlan(plan);
+        scenario.getPopulation().addPerson(person);
+        new PrecomputedRoutes(scenario);
+        var legs = TripStructureUtils.getLegs(plan);
+        assertEquals(600, legs.getFirst().getRoute().getDistance(), 0);
+        assertEquals(400, legs.getFirst().getTravelTime().seconds(), 0);
+        assertEquals(800, legs.getLast().getRoute().getDistance(), 0);
+        assertEquals(200, legs.getLast().getTravelTime().seconds(), 0);
+        for (Leg leg : legs) assertNull(leg.getAttributes().getAttribute(PrecomputedRoutes.PRECOMPUTED));
     }
 }

@@ -24,13 +24,13 @@ public final class PrecomputedRouting implements RoutingModule {
     }
 
     @Override public List<? extends PlanElement> calcRoute(RoutingRequest request) {
-        var entry = data.find(mode, request);
-        if (entry == null) return delegate().calcRoute(request);
+        int row = data.find(mode, request);
+        if (row < 0) return delegate().calcRoute(request);
         var leg = PopulationUtils.createLeg(mode);
         var route = RouteUtils.createGenericRouteImpl(request.getFromFacility().getLinkId(), request.getToFacility().getLinkId());
-        route.setDistance(entry.distance); route.setTravelTime(entry.time);
-        leg.setRoute(route); leg.setDepartureTime(request.getDepartureTime()); leg.setTravelTime(entry.time);
-        leg.getAttributes().putAttribute(PrecomputedRoutes.PRECOMPUTED, true);
+        leg.setRoute(route);
+        leg.setDepartureTime(request.getDepartureTime());
+        data.apply(leg, row, request);
         return List.of(leg);
     }
 

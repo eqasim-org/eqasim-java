@@ -47,8 +47,9 @@ walking strategies remain teleported. PT retains its internal walking calculatio
 Parameter sets may be omitted to use their defaults; selected precomputed sets
 must supply a nonempty file path. No file is opened for an unselected strategy.
 Walking `precomputed` falls back to teleportation for unmatched trips and network
-access/egress. Cycling `precomputed` falls back to the ordinary router appropriate
-to its runtime mode. `network` needs no strategy-specific parameter set.
+access/egress. Cycling `precomputed` uses the cycling teleportation parameters
+for unmatched travel times and distances, including on network bikes. Network
+bikes still receive a link sequence. `network` needs no strategy-specific parameter set.
 
 QSim network bikes use seepage and bike-allowed network links. DSim uses the
 existing temporary adaptation for ordinary network bikes. Precomputed bikes always
