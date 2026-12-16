@@ -27,16 +27,35 @@ final class RustTimetableSnapshot {
     final TransitStopFacility[] stops;
     final double[] stopAccessSeconds;
     final double[] stopEgressSeconds;
-    final List<Trip> trips = new ArrayList<>();
-    final Map<Id<TransitStopFacility>, Integer> indices = new HashMap<>();
+    final ArrayList<Trip> trips = new ArrayList<>();
+    private final Map<Id<TransitStopFacility>, Integer> indices;
+    private final byte[] transferBlock;
     final QuadTree<Integer> spatial;
     final RaptorParameters parameters;
     final RaptorStaticConfig walking;
     final Scenario scenario;
 
-    @SuppressWarnings("null")
     RustTimetableSnapshot(Scenario scenario) {
+        this(scenario, null, false);
+    }
+
+    /** Adaptive versions change stop times only. Share the spatial data and serialized
+     * transfers without retaining a reference to any previous timetable. */
+    @SuppressWarnings("null")
+    RustTimetableSnapshot(Scenario scenario, RustTimetableSnapshot previous, boolean adaptive) {
         this.scenario = scenario;
+        if (previous != null) {
+            parameters = previous.parameters;
+            walking = previous.walking;
+            stops = previous.stops;
+            stopAccessSeconds = previous.stopAccessSeconds;
+            stopEgressSeconds = previous.stopEgressSeconds;
+            indices = previous.indices;
+            spatial = previous.spatial;
+            transferBlock = previous.transferBlock;
+            return;
+        }
+        indices = new HashMap<>();
         parameters =
                 EqasimRaptorUtils.createParameters(
                         scenario.getConfig(),
@@ -77,6 +96,17 @@ final class RustTimetableSnapshot {
         spatial = new QuadTree<>(minX - 1, minY - 1, maxX + 1, maxY + 1);
         for (int i = 0; i < stops.length; i++)
             spatial.put(stops[i].getCoord().getX(), stops[i].getCoord().getY(), i);
+        transferBlock = adaptive ? encodeTransfers() : null;
+    }
+
+    private byte[] encodeTransfers() {
+        var bytes = new ByteArrayOutputStream();
+        try (var out = new DataOutputStream(bytes)) {
+            writeTransfers(out);
+            return bytes.toByteArray();
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
     }
 
     /** Snapshotting is streamed once, without a second Java copy of all departure calls. */
@@ -105,18 +135,19 @@ final class RustTimetableSnapshot {
                 for (var route : line.getRoutes().values())
                     if (route.getStops().size() >= 2)
                         count = Math.addExact(count, route.getDepartures().size());
+            trips.ensureCapacity(count);
             out.writeInt(count);
             for (var line : scenario.getTransitSchedule().getTransitLines().values()) {
                 for (var route : line.getRoutes().values()) {
                     if (route.getStops().size() < 2 || route.getDepartures().isEmpty()) continue;
                     Profile profile = new Profile(line, route, distances(route));
+                    byte[] mode = route.getTransportMode().getBytes(StandardCharsets.UTF_8);
                     for (var departure : route.getDepartures().values()) {
                         if (!departure.getChainedDepartures().isEmpty())
                             throw new IllegalArgumentException(
                                     "Rust routing does not yet support chained departures: "
                                             + route.getId());
                         trips.add(new Trip(profile, departure.getDepartureTime()));
-                        byte[] mode = route.getTransportMode().getBytes(StandardCharsets.UTF_8);
                         out.writeInt(mode.length);
                         out.write(mode);
                         out.writeInt(route.getStops().size());
@@ -173,7 +204,8 @@ final class RustTimetableSnapshot {
                     }
                 }
             }
-            writeTransfers(out);
+            if (transferBlock == null) writeTransfers(out);
+            else out.write(transferBlock);
         }
     }
 

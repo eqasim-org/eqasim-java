@@ -81,22 +81,22 @@ final class RustPtRoutingModule implements RoutingModule {
         var snapshot = ready.snapshot();
         var routed = runtime.routeCoordinatesResult(ready.handle(), request);
         double[] journey = routed.data();
-        if (journey.length == 0) return null;
-        var result = convert(request, snapshot, journey);
+        if (journey.length == routed.offset()) return null;
+        var result = convert(request, snapshot, journey, routed.offset());
         if (routed.truncated()) for (var leg : result)
             leg.getAttributes().putAttribute("rustRoutingBudgetLimited", true);
         return result;
     }
 
     private static List<Leg> convert(
-            RoutingRequest request, RustTimetableSnapshot snapshot, double[] data) {
-        List<Leg> legs = new ArrayList<>();
-        var first = snapshot.stops[(int) data[1]];
+            RoutingRequest request, RustTimetableSnapshot snapshot, double[] data, int offset) {
+        List<Leg> legs = new ArrayList<>(2 + (data.length - offset - 5) / 6);
+        var first = snapshot.stops[(int) data[offset + 1]];
         double time = request.getDepartureTime();
-        legs.add(walk(request.getFromFacility(), first, time, data[2] / 1000, snapshot));
-        time += data[2] / 1000;
+        legs.add(walk(request.getFromFacility(), first, time, data[offset + 2] / 1000, snapshot));
+        time += data[offset + 2] / 1000;
         boolean boarded = false;
-        for (int i = 5; i < data.length; i += 6) {
+        for (int i = offset + 5; i < data.length; i += 6) {
             var from = snapshot.stops[(int) data[i + 2]];
             var to = snapshot.stops[(int) data[i + 3]];
             double leave = data[i + 4] / 1000, arrival = data[i + 5] / 1000;
@@ -181,13 +181,13 @@ final class RustPtRoutingModule implements RoutingModule {
         }
         legs.add(
                 walk(
-                        snapshot.stops[(int) data[3]],
+                        snapshot.stops[(int) data[offset + 3]],
                         request.getToFacility(),
                         time,
-                        data[4] / 1000,
+                        data[offset + 4] / 1000,
                         snapshot));
         for (var leg : legs)
-            leg.getAttributes().putAttribute(RaptorUtils.TOTAL_ROUTE_COST_ATTR_NAME, data[0]);
+            leg.getAttributes().putAttribute(RaptorUtils.TOTAL_ROUTE_COST_ATTR_NAME, data[offset]);
         return legs;
     }
 

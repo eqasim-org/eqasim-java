@@ -61,12 +61,17 @@ levels may need separate input route patterns for more detailed predictions.
 
 A separate immutable timetable version is published after mobsim and before
 subsequent replanning. Existing Raptor routing wrappers detect its version and
-replace their worker routers, sharing new Raptor data. The Rust runtime similarly
-reopens a serialized timetable using its existing native API; active queries and
-conversion retain the old version until completion before its handle is freed.
-No Rust source/protocol/binary change is required. Native replacement temporarily
-requires memory for both versions. Refreshing large national timetables has a
-preprocessing cost, so updating every iteration is generally unnecessary.
+replace their worker routers, sharing new Raptor data. Unmonitored routes and
+unchanged stop records are shared read-only. For timing-only updates the Rust
+adapter also reuses the served stops, spatial index and serialized walking
+transfers. A MATSim schedule change invalidates those data.
+
+The Rust runtime waits for active queries and leg conversion to finish before
+replacing a native timetable. It exports the new snapshot, releases the old
+native index, then opens the replacement. This avoids holding two complete
+native indexes at once. A failed open is reported to the caller. A subsequent
+request can retry a fresh build. Large timetables still require preprocessing
+on each refresh.
 
 Only agents whose PT alternatives are routed again benefit from new information;
 this module does not force all agents to replan. Existing timetable predictions

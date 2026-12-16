@@ -19,20 +19,25 @@ import java.util.function.Function;
 import java.nio.file.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.LongAdder;
 
 public final class RustRoutingRuntime
         implements AutoCloseable, StartupListener, ShutdownListener, IterationEndsListener, BasicEventHandler {
     private static final Logger LOG = LogManager.getLogger(RustRoutingRuntime.class);
 
-    record Prepared(long handle, RustTimetableSnapshot snapshot) {}
+    record Prepared(long handle, RustTimetableSnapshot snapshot, long version, long generation) {
+        boolean matches(long version, long generation) {
+            return this.version == version && this.generation == generation;
+        }
+    }
 
-    private final CompletableFuture<Prepared> preparation;
+    // Protected by the write lock. Drop the completed future after ownership transfers to current.
+    private CompletableFuture<Prepared> preparation;
     private final AdaptiveScheduleState adaptive;
-    private final long initialVersion;
     private final ReentrantReadWriteLock timetableLock = new ReentrantReadWriteLock();
     private volatile Prepared current;
-    private volatile long currentVersion = -1, generation, currentGeneration = -1;
+    private final AtomicLong generation = new AtomicLong();
     private final AtomicBoolean closed = new AtomicBoolean();
     final RustRoutingConfigGroup settings;
     // Striped counters avoid serializing MATSim's concurrent routing workers.
@@ -41,7 +46,7 @@ public final class RustRoutingRuntime
     private final LongAdder noPaths = new LongAdder();
     private final LongAdder expansions = new LongAdder();
     private final LongAdder budgetLimited = new LongAdder();
-    record CoordinateResult(double[] data, boolean truncated) {}
+    record CoordinateResult(double[] data, int offset, boolean truncated) {}
 
     /** Start after scenario/network adaptations; the worker overlaps controller construction. */
     public RustRoutingRuntime(Scenario scenario, RustRoutingConfigGroup settings) {
@@ -49,25 +54,30 @@ public final class RustRoutingRuntime
         RustRoutingModule.validate(scenario.getConfig(), settings);
         adaptive = AdaptiveScheduleState.get(scenario);
         var initial = adaptive.snapshot();
-        initialVersion = initial.version();
         var executor = Executors.newSingleThreadExecutor(r -> {
             var thread = new Thread(r, "rust-pt-preprocessing"); thread.setDaemon(true); return thread;
         });
-        preparation = CompletableFuture.supplyAsync(() -> prepare(adaptive.routingScenario(initial)), executor);
+        preparation = CompletableFuture.supplyAsync(() -> prepare(initial, 0, null), executor);
         executor.shutdown();
     }
 
-    /** Native open builds a fresh immutable timetable; no Rust compiler or changed binary protocol is needed. */
-    private Prepared prepare(Scenario scenario) {
+    /** Only adaptive offset updates preserve the stop index and physical transfer graph. */
+    private Prepared prepare(AdaptiveScheduleState.Snapshot timetable, long revision, Prepared previous) {
+        Scenario scenario = adaptive.routingScenario(timetable);
         Path file = null; long started = System.nanoTime();
         try {
             NativePtRouter.load(scenario.getConfig(), settings);
-            var snapshot = new RustTimetableSnapshot(scenario);
+            var reusable = previous != null && previous.generation() == revision ? previous.snapshot() : null;
+            var snapshot = new RustTimetableSnapshot(scenario, reusable, adaptive.isActive());
             file = Files.createTempFile("eqasim-rust-timetable-", ".bin"); snapshot.write(file);
-            long handle = NativePtRouter.open(file.toString(), snapshot.costsJson());
+            var costs = snapshot.costsJson();
+            // Replacements hold the write lock through export and open. All readers have
+            // finished conversion, so the two large native search indexes need never coexist.
+            if (previous != null) releaseCurrent();
+            long handle = NativePtRouter.open(file.toString(), costs);
             LOG.info("Rust PT timetable ready: {} stops, {} departures, {} seconds", snapshot.stops.length,
                     snapshot.trips.size(), (System.nanoTime() - started) / 1e9);
-            return new Prepared(handle, snapshot);
+            return new Prepared(handle, snapshot, timetable.version(), revision);
         } catch (Exception e) {
             throw new IllegalStateException("Cannot initialize Rust PT timetable", e);
         } finally {
@@ -87,21 +97,28 @@ public final class RustRoutingRuntime
 
     Prepared prepared() {
         if (closed.get()) throw new IllegalStateException("Rust PT router is closed");
-        var snapshot = adaptive.snapshot();
-        if (current != null && currentVersion == snapshot.version() && currentGeneration == generation) return current;
+        var ready = current;
+        if (ready != null && ready.matches(adaptive.snapshot().version(), generation.get())) return ready;
         timetableLock.writeLock().lock();
         try {
             if (closed.get()) throw new IllegalStateException("Rust PT router is closed");
-            snapshot = adaptive.snapshot();
-            if (current == null) { current = preparation.join(); currentVersion = initialVersion; currentGeneration = 0; }
-            if (currentVersion != snapshot.version() || currentGeneration != generation) {
-                var replacement = prepare(adaptive.routingScenario(snapshot));
-                var previous = current;
-                current = replacement; currentVersion = snapshot.version(); currentGeneration = generation;
-                NativePtRouter.close(previous.handle());
+            if (preparation != null) {
+                current = preparation.join();
+                preparation = null;
             }
+            var snapshot = adaptive.snapshot();
+            long revision = generation.get();
+            // A failed native open leaves current null. A retry builds a fresh version.
+            if (current == null || !current.matches(snapshot.version(), revision))
+                current = prepare(snapshot, revision, current);
             return current;
         } finally { timetableLock.writeLock().unlock(); }
+    }
+
+    private void releaseCurrent() {
+        var previous = current;
+        current = null;
+        if (previous != null) NativePtRouter.close(previous.handle());
     }
 
     /** Protect native queries AND conversion against replacement/close of the timetable they reference. */
@@ -132,11 +149,14 @@ public final class RustRoutingRuntime
 
     /** Coordinate searches and retries run in Rust on the calling MATSim worker. */
     double[] routeCoordinates(long handle, org.matsim.core.router.RoutingRequest request) {
-        return routeCoordinatesResult(handle, request).data();
+        // Compatibility for callers that explicitly request the bare payload.
+        var result = routeCoordinatesResult(handle, request);
+        return result.offset() == 0 ? result.data()
+                : java.util.Arrays.copyOfRange(result.data(), result.offset(), result.data().length);
     }
     CoordinateResult routeCoordinatesResult(long handle, org.matsim.core.router.RoutingRequest request) {
         if (!NativePtRouter.hasCoordinates)
-            return new CoordinateResult(LegacyRustEndpoints.route(current.snapshot(), this, handle, request), false);
+            return new CoordinateResult(LegacyRustEndpoints.route(current.snapshot(), this, handle, request), 0, false);
         var from = request.getFromFacility().getCoord();
         var to = request.getToFacility().getCoord();
         long started = System.nanoTime();
@@ -153,7 +173,7 @@ public final class RustRoutingRuntime
             expansions.add((long) data[0] - 1);
             if (limited) budgetLimited.increment();
             if (data.length == header) noPaths.increment();
-            return new CoordinateResult(java.util.Arrays.copyOfRange(data, header, data.length), limited);
+            return new CoordinateResult(data, header, limited);
         } finally {
             nativeQueries.increment();
             nativeNanos.add(System.nanoTime() - started);
@@ -173,8 +193,8 @@ public final class RustRoutingRuntime
     }
 
     @Override
-    public synchronized void handleEvent(Event event) {
-        if (event instanceof TransitScheduleChangedEvent) generation++;
+    public void handleEvent(Event event) {
+        if (event instanceof TransitScheduleChangedEvent) generation.incrementAndGet();
     }
 
     @Override
@@ -190,13 +210,13 @@ public final class RustRoutingRuntime
     @Override
     public void close() {
         if (!closed.compareAndSet(false, true)) return;
-        // Shutdown waits for active native queries and also covers unfinished initial preparation.
-        preparation.whenComplete((ready, failure) -> {
-            timetableLock.writeLock().lock();
-            try {
-                if (current != null) NativePtRouter.close(current.handle());
-                else if (ready != null) NativePtRouter.close(ready.handle());
-            } finally { timetableLock.writeLock().unlock(); }
-        });
+        timetableLock.writeLock().lock();
+        try {
+            if (preparation != null) {
+                preparation.thenAccept(ready -> NativePtRouter.close(ready.handle()));
+                preparation = null;
+            }
+            releaseCurrent();
+        } finally { timetableLock.writeLock().unlock(); }
     }
 }

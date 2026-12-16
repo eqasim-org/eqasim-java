@@ -89,14 +89,21 @@ public final class AdaptiveScheduleState {
             line.getAttributes().getAsMap().forEach(newLine.getAttributes()::putAttribute);
             for (var route : line.getRoutes().values()) {
                 var delta = delays.get(new RouteKey(line.getId().toString(), route.getId().toString()));
-                var stops = new ArrayList<TransitRouteStop>(); double previous = 0;
+                // Unmonitored services keep their original offsets. Routing snapshots are read-only.
+                if (delta == null) {
+                    newLine.addRoute(route);
+                    continue;
+                }
+                var stops = new ArrayList<TransitRouteStop>(route.getStops().size()); double previous = 0;
                 for (int i = 0; i < route.getStops().size(); i++) {
                     var stop = route.getStops().get(i);
                     var arrival = stop.getArrivalOffset(); var departure = stop.getDepartureOffset();
-                    if (delta != null) {
-                        if (arrival.isDefined()) arrival = OptionalTime.defined(Math.max(previous, arrival.seconds() + delta[i * 2]));
-                        if (departure.isDefined()) departure = OptionalTime.defined(Math.max(arrival.orElse(previous), departure.seconds() + delta[i * 2 + 1]));
-                        previous = departure.orElse(arrival.orElse(previous));
+                    if (arrival.isDefined()) arrival = OptionalTime.defined(Math.max(previous, arrival.seconds() + delta[i * 2]));
+                    if (departure.isDefined()) departure = OptionalTime.defined(Math.max(arrival.orElse(previous), departure.seconds() + delta[i * 2 + 1]));
+                    previous = departure.orElse(arrival.orElse(previous));
+                    if (arrival.equals(stop.getArrivalOffset()) && departure.equals(stop.getDepartureOffset())) {
+                        stops.add(stop);
+                        continue;
                     }
                     var newStop = factory.createTransitRouteStop(stop.getStopFacility(), arrival, departure);
                     newStop.setAwaitDepartureTime(stop.isAwaitDepartureTime());

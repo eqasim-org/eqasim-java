@@ -322,6 +322,26 @@ public class TestRustRouting {
     }
 
     @Test
+    public void scheduleChangeInvalidatesStopAndTransferData() {
+        requireNative();
+        var scenario = scenario();
+        var settings = ConfigUtils.addOrGetModule(scenario.getConfig(), RustRoutingConfigGroup.class);
+        try (var runtime = new RustRoutingRuntime(scenario, settings)) {
+            var router = runtime.createTransitRouter();
+            var first = runtime.prepared();
+            assertNotNull(router.calcRoute(request(90)));
+            var stop = Id.create("s1", TransitStopFacility.class);
+            scenario.getTransitSchedule().getMinimalTransferTimes().set(stop, stop, 600);
+            runtime.handleEvent(new org.matsim.pt.router.TransitScheduleChangedEvent(0));
+            var second = runtime.prepared();
+            assertNotSame(first.snapshot().spatial, second.snapshot().spatial);
+            assertNull(router.calcRoute(request(90)));
+            assertThrows(IllegalStateException.class, () -> NativePtRouter.route(
+                    first.handle(), 90000, 4, 10000000, new int[]{0, 0}, new int[]{2, 0}));
+        }
+    }
+
+    @Test
     public void coordinateBoundaryMatchesExplicitEndpointsAndBoundsFailedSearchExpansion() {
         requireNative();
         var scenario = scenario();
