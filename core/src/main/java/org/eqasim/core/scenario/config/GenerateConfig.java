@@ -4,7 +4,12 @@ import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 
+import org.eqasim.core.components.calibration.CalibrationConfigGroup;
 import org.eqasim.core.components.config.EqasimConfigGroup;
+import org.eqasim.core.components.fast_calibration.AlphaCalibratorConfig;
+import org.eqasim.core.components.flow.FlowConfigGroup;
+import org.eqasim.core.components.network_calibration.NetworkCalibrationConfigGroup;
+import org.eqasim.core.components.traffic_light.DelaysConfigGroup;
 import org.eqasim.core.simulation.mode_choice.EqasimModeChoiceModule;
 import org.eqasim.core.simulation.termination.EqasimTerminationConfigGroup;
 import org.matsim.api.core.v01.TransportMode;
@@ -56,7 +61,7 @@ public class GenerateConfig {
 	 * criterion is never fulfilled. Otherwise, the simulation is stopped when the
 	 * termination criterion kicks in.
 	 */
-	private final static int DEFAULT_ITERATIONS = 1000;
+	private final static int DEFAULT_ITERATIONS = 100;
 
 	protected void adaptConfiguration(Config config) {
 		// General settings
@@ -76,6 +81,9 @@ public class GenerateConfig {
 		config.transit().setUseTransit(true);
 
 		// QSim settings
+		// Include DSim's editable settings without selecting it as the simulation engine.
+		config.dsim().setThreads(threads);
+		config.controller().setMobsim("qsim");
 		config.qsim().setEndTime(30.0 * 3600.0);
 		config.qsim().setNumberOfThreads(Math.min(12, threads));
 		config.qsim().setFlowCapFactor(sampleSize);
@@ -199,6 +207,26 @@ public class GenerateConfig {
 		config.facilities().setInputFile(prefix + "facilities.xml.gz");
 		config.transit().setTransitScheduleFile(prefix + "transit_schedule.xml.gz");
 		config.transit().setVehiclesFile(prefix + "transit_vehicles.xml.gz");
+
+		// deactivate the delays
+		DelaysConfigGroup delaysConfig = DelaysConfigGroup.getOrCreate(config);
+		delaysConfig.setActivate(false);
+		delaysConfig.setActivateTl(false);
+		delaysConfig.setActivateUnsignalized(false);
+
+		// calibration & flow settings
+		FlowConfigGroup flowConfig = FlowConfigGroup.getOrCreate(config);
+		flowConfig.setActivate(true);
+
+		AlphaCalibratorConfig alphaCalibratorConfig = AlphaCalibratorConfig.getOrCreate(config);
+		alphaCalibratorConfig.setActivate(false);
+
+		CalibrationConfigGroup calibrationConfig = CalibrationConfigGroup.getOrCreate(config);
+		calibrationConfig.setActivated(false);
+		calibrationConfig.setRunCalibration(false);
+
+		NetworkCalibrationConfigGroup networkCalibrationConfig = NetworkCalibrationConfigGroup.getOrCreate(config);
+		networkCalibrationConfig.setActivate(false);
 	}
 
 	public void run(Config config) throws ConfigurationException {

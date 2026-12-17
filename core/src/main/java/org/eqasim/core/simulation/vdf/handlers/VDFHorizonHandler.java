@@ -14,6 +14,7 @@ import java.util.Map;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import org.eqasim.core.components.flow.FlowUtils;
 import org.eqasim.core.simulation.vdf.VDFScope;
 import org.eqasim.core.simulation.vdf.io.VDFReaderInterface;
 import org.eqasim.core.simulation.vdf.io.VDFWriterInterface;
@@ -26,6 +27,7 @@ import org.matsim.api.core.v01.network.Network;
 import org.matsim.core.utils.io.IOUtils;
 
 import com.google.common.base.Verify;
+import org.matsim.vehicles.Vehicle;
 
 public class VDFHorizonHandler implements VDFTrafficHandler, LinkEnterEventHandler {
 	private final VDFScope scope;
@@ -33,17 +35,19 @@ public class VDFHorizonHandler implements VDFTrafficHandler, LinkEnterEventHandl
 	private final Network network;
 	private final int horizon;
 	private final int numberOfThreads;
+	private final FlowUtils flowUtils;
 
 	private final IdMap<Link, List<Double>> counts = new IdMap<>(Link.class);
 	private final List<IdMap<Link, List<Double>>> state = new LinkedList<>();
 
 	private final static Logger logger = LogManager.getLogger(VDFHorizonHandler.class);
 
-	public VDFHorizonHandler(Network network, VDFScope scope, int horizon, int numberOfThreads) {
+	public VDFHorizonHandler(Network network, VDFScope scope, int horizon, int numberOfThreads, FlowUtils flowUtils) {
 		this.scope = scope;
 		this.network = network;
 		this.horizon = horizon;
 		this.numberOfThreads = numberOfThreads;
+		this.flowUtils = flowUtils;
 
 		for (Id<Link> linkId : network.getLinks().keySet()) {
 			counts.put(linkId, new ArrayList<>(Collections.nCopies(scope.getIntervals(), 0.0)));
@@ -52,17 +56,20 @@ public class VDFHorizonHandler implements VDFTrafficHandler, LinkEnterEventHandl
 
 	@Override
 	public synchronized void handleEvent(LinkEnterEvent event) {
-		processEnterLink(event.getTime(), event.getLinkId());
+		double pcu = flowUtils.getVehiclePcu(event.getVehicleId());
+		processEnterLink(event.getTime(), event.getLinkId(), pcu);
 	}
 
-	public void processEnterLink(double time, Id<Link> linkId) {
-		int i = scope.getIntervalIndex(time);
-		double currentValue = counts.get(linkId).get(i);
-		counts.get(linkId).set(i, currentValue + 1);
+	public void processEnterLink(double time, Id<Link> linkId, double pcu) {
+		if (pcu>1e-6) {
+			int i = scope.getIntervalIndex(time);
+			double currentValue = counts.get(linkId).get(i);
+			counts.get(linkId).set(i, currentValue + pcu);
+		}
 	}
 
 	@Override
-	public IdMap<Link, List<Double>> aggregate(boolean ignoreIteration) {
+	public IdMap<Link, double[]> aggregate(boolean ignoreIteration) {
 		while (state.size() > horizon) {
 			state.remove(0);
 		}
@@ -80,14 +87,14 @@ public class VDFHorizonHandler implements VDFTrafficHandler, LinkEnterEventHandl
 			state.add(copy);
 		}
 
-		IdMap<Link, List<Double>> aggregated = new IdMap<>(Link.class);
+		IdMap<Link, double[]> aggregated = new IdMap<>(Link.class);
 
 		for (Id<Link> linkId : network.getLinks().keySet()) {
 			// Reset current counts
 			counts.put(linkId, new ArrayList<>(Collections.nCopies(scope.getIntervals(), 0.0)));
 
 			// Initialize aggregated counts
-			aggregated.put(linkId, new ArrayList<>(Collections.nCopies(scope.getIntervals(), 0.0)));
+			aggregated.put(linkId, new double[scope.getIntervals()]); // new ArrayList<>(Collections.nCopies(scope.getIntervals(), 0.0)));
 		}
 
 		// Aggregate
@@ -110,11 +117,11 @@ public class VDFHorizonHandler implements VDFTrafficHandler, LinkEnterEventHandl
 				for (int k = 0; k < state.size(); k++) {
 					IdMap<Link, List<Double>> historyItem = state.get(k);
 					List<Double> linkValues = historyItem.get(currentLinkId);
-					List<Double> linkAggregator = aggregated.get(currentLinkId);
+					double[] linkAggregator = aggregated.get(currentLinkId);
 
 					for (int i = 0; i < linkValues.size(); i++) {
-						linkAggregator.set(i,
-								linkAggregator.get(i) + (double) linkValues.get(i) / (double) state.size());
+						linkAggregator[i] =
+								linkAggregator[i] + (double) linkValues.get(i) / (double) state.size();
 					}
 				}
 			}

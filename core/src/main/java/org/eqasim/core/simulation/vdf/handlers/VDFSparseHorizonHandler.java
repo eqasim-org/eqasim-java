@@ -14,6 +14,7 @@ import java.util.Map;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import org.eqasim.core.components.flow.FlowUtils;
 import org.eqasim.core.simulation.vdf.VDFScope;
 import org.eqasim.core.simulation.vdf.io.VDFReaderInterface;
 import org.eqasim.core.simulation.vdf.io.VDFWriterInterface;
@@ -33,6 +34,7 @@ public class VDFSparseHorizonHandler implements VDFTrafficHandler, LinkEnterEven
 	private final Network network;
 	private final int horizon;
 	private final int numberOfThreads;
+	private final FlowUtils flowUtils;
 
 	private final IdMap<Link, List<Double>> counts = new IdMap<>(Link.class);
 
@@ -43,11 +45,12 @@ public class VDFSparseHorizonHandler implements VDFTrafficHandler, LinkEnterEven
 
 	private List<IdMap<Link, LinkState>> state = new LinkedList<>();
 
-	public VDFSparseHorizonHandler(Network network, VDFScope scope, int horizon, int numberOfThreads) {
+	public VDFSparseHorizonHandler(Network network, VDFScope scope, int horizon, int numberOfThreads, FlowUtils flowUtils) {
 		this.scope = scope;
 		this.network = network;
 		this.horizon = horizon;
 		this.numberOfThreads = numberOfThreads;
+		this.flowUtils = flowUtils;
 
 		for (Id<Link> linkId : network.getLinks().keySet()) {
 			counts.put(linkId, new ArrayList<>(Collections.nCopies(scope.getIntervals(), 0.0)));
@@ -56,17 +59,20 @@ public class VDFSparseHorizonHandler implements VDFTrafficHandler, LinkEnterEven
 
 	@Override
 	public synchronized void handleEvent(LinkEnterEvent event) {
-		processEnterLink(event.getTime(), event.getLinkId());
+		double pcu = flowUtils.getVehiclePcu(event.getVehicleId());
+		processEnterLink(event.getTime(), event.getLinkId(), pcu);
 	}
 
-	public void processEnterLink(double time, Id<Link> linkId) {
-		int i = scope.getIntervalIndex(time);
-		double currentValue = counts.get(linkId).get(i);
-		counts.get(linkId).set(i, currentValue + 1);
+	public void processEnterLink(double time, Id<Link> linkId, double pcu) {
+		if (pcu>1e-6) {
+			int i = scope.getIntervalIndex(time);
+			double currentValue = counts.get(linkId).get(i);
+			counts.get(linkId).set(i, currentValue + 1);
+		}
 	}
 
 	@Override
-	public IdMap<Link, List<Double>> aggregate(boolean ignoreIteration) {
+	public IdMap<Link, double[]> aggregate(boolean ignoreIteration) {
 		while (state.size() > horizon) {
 			state.remove(0);
 		}
@@ -102,14 +108,14 @@ public class VDFSparseHorizonHandler implements VDFTrafficHandler, LinkEnterEven
 			}
 		}
 
-		IdMap<Link, List<Double>> aggregated = new IdMap<>(Link.class);
+		IdMap<Link, double[]> aggregated = new IdMap<>(Link.class);
 
 		for (Id<Link> linkId : network.getLinks().keySet()) {
 			// Reset current counts
 			counts.put(linkId, new ArrayList<>(Collections.nCopies(scope.getIntervals(), 0.0)));
 
 			// Initialize aggregated counts
-			aggregated.put(linkId, new ArrayList<>(Collections.nCopies(scope.getIntervals(), 0.0)));
+			aggregated.put(linkId, new double[scope.getIntervals()]);
 		}
 
 		// Aggregate
@@ -131,13 +137,13 @@ public class VDFSparseHorizonHandler implements VDFTrafficHandler, LinkEnterEven
 				// Go through history for this link and aggregate by time slot
 				for (int k = 0; k < state.size(); k++) {
 					LinkState historyItem = state.get(k).get(currentLinkId);
-					List<Double> linkAggregator = aggregated.get(currentLinkId);
+					double[] linkAggregator = aggregated.get(currentLinkId);
 
 					if (historyItem != null) {
 						for (int i = 0; i < historyItem.count.size(); i++) {
 							int timeIndex = historyItem.time.get(i);
-							linkAggregator.set(timeIndex,
-									linkAggregator.get(timeIndex) + historyItem.count.get(i) / (double) state.size());
+							linkAggregator[timeIndex] = (
+									linkAggregator[timeIndex]  + historyItem.count.get(i) / (double) state.size());
 						}
 					}
 				}

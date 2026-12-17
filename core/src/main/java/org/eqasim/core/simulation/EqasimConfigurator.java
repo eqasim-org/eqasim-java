@@ -9,17 +9,28 @@ import java.util.List;
 import java.util.Properties;
 import java.util.function.BiConsumer;
 
+import ch.sbb.matsim.config.SBBTransitConfigGroup;
+import ch.sbb.matsim.mobsim.qsim.pt.SBBTransitEngineQSimModule;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.eqasim.core.components.EqasimComponentsModule;
+import org.eqasim.core.components.calibration.CalibrationConfigGroup;
+import org.eqasim.core.components.calibration.CalibrationModule;
 import org.eqasim.core.components.config.EqasimConfigGroup;
+import org.eqasim.core.components.fast_calibration.AlphaCalibratorConfig;
+import org.eqasim.core.components.fast_calibration.FastCalibrationModule;
+import org.eqasim.core.components.flow.FlowConfigGroup;
+import org.eqasim.core.components.flow.FlowModule;
+import org.eqasim.core.components.network_calibration.NetworkCalibrationConfigGroup;
+import org.eqasim.core.components.network_calibration.NetworkCalibrationModule;
+import org.eqasim.core.components.traffic_light.DelaysConfigGroup;
+import org.eqasim.core.components.traffic_light.DelaysModule;
 import org.eqasim.core.components.raptor.EqasimRaptorConfigGroup;
 import org.eqasim.core.components.raptor.EqasimRaptorModule;
 import org.eqasim.core.components.traffic.EqasimTrafficModule;
 import org.eqasim.core.components.traffic.EqasimTrafficQSimModule;
 import org.eqasim.core.components.transit.EqasimTransitModule;
 import org.eqasim.core.components.transit.EqasimTransitQSimModule;
-import org.eqasim.core.simulation.analysis.EqasimAnalysisModule;
 import org.eqasim.core.simulation.mode_choice.EqasimModeChoiceModule;
 import org.eqasim.core.simulation.mode_choice.constraints.leg_time.LegTimeConstraintConfigGroup;
 import org.eqasim.core.simulation.mode_choice.constraints.leg_time.LegTimeConstraintModule;
@@ -85,7 +96,7 @@ public abstract class EqasimConfigurator {
 		registerModule(new EqasimRaptorModule());
 		registerModule(new EqasimModeChoiceModule());
 		registerModule(new EqasimTrafficModule());
-		registerModule(new EqasimAnalysisModule());
+		// registerModule(new EqasimAnalysisModule());
 
 		registerQSimModule(new EqasimTransitQSimModule());
 		registerQSimModule(new EqasimTrafficQSimModule());
@@ -131,6 +142,12 @@ public abstract class EqasimConfigurator {
 		registerComponents(TransitWithAbstractAccessQSimModule::configure,
 				TransitWithAbstractAbstractAccessModuleConfigGroup.GROUP_NAME);
 
+		registerConfigGroup(new SBBTransitConfigGroup(), true);
+		registerComponents((components, config) -> {
+			new SBBTransitEngineQSimModule().configure(components);
+		}, SBBTransitEngineQSimModule.COMPONENT_NAME);
+		registerQSimModule(new SBBTransitEngineQSimModule(), SBBTransitEngineQSimModule.COMPONENT_NAME);
+
 		// VDF functionality
 		registerConfigGroup(new VDFConfigGroup(), true);
 		registerModule(new VDFModule(), VDFConfigGroup.GROUP_NAME);
@@ -152,6 +169,24 @@ public abstract class EqasimConfigurator {
 		// Policies
 		registerConfigGroup(new PoliciesConfigGroup(), true);
 		registerModule(new PolicyModule());
+
+		// flow module
+		registerConfigGroup(new FlowConfigGroup(), true);
+		registerModule(new FlowModule(), FlowConfigGroup.GROUP_NAME);
+
+		// Delays functionality (traffic light and other delays)
+		registerConfigGroup(new DelaysConfigGroup(), true);
+		registerModule(new DelaysModule(), DelaysConfigGroup.GROUP_NAME);
+
+		// calibration functionality
+		registerConfigGroup(new AlphaCalibratorConfig(), true);
+		registerModule(new FastCalibrationModule(), AlphaCalibratorConfig.GROUP_NAME);
+
+		registerConfigGroup(new CalibrationConfigGroup(), true);
+		registerModule(new CalibrationModule(), CalibrationConfigGroup.GROUP_NAME);
+
+		registerConfigGroup(new NetworkCalibrationConfigGroup(), true);
+		registerModule(new NetworkCalibrationModule(), NetworkCalibrationConfigGroup.GROUP_NAME);
 	}
 
 	private record ConfigGroupItem(ConfigGroup configGroup, boolean isOptional) {

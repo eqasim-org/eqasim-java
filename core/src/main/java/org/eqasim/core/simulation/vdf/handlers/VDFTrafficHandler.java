@@ -9,9 +9,9 @@ import org.matsim.api.core.v01.IdMap;
 import org.matsim.api.core.v01.network.Link;
 
 public interface VDFTrafficHandler {
-	void processEnterLink(double time, Id<Link> linkId);
+	void processEnterLink(double time, Id<Link> linkId, double pcu);
 
-	IdMap<Link, List<Double>> aggregate(boolean ignoreIteration);
+	IdMap<Link, double []> aggregate(boolean ignoreIteration);
 
 	VDFReaderInterface getReader();
 

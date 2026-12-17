@@ -5,20 +5,25 @@ import java.io.IOException;
 import java.net.URL;
 import java.util.Optional;
 
+import com.google.inject.Inject;
+import com.google.inject.Provider;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.eqasim.core.components.config.EqasimConfigGroup;
+import org.eqasim.core.components.flow.FlowConfigGroup;
+import org.eqasim.core.components.flow.FlowDataSet;
+import org.eqasim.core.components.flow.LinkFlowCounter;
 import org.eqasim.core.components.traffic.CrossingPenalty;
+import org.eqasim.core.components.traffic_light.DelaysConfigGroup;
 import org.eqasim.core.scenario.cutter.extent.ScenarioExtent;
 import org.eqasim.core.scenario.cutter.extent.ShapeScenarioExtent;
 import org.eqasim.core.simulation.mode_choice.AbstractEqasimExtension;
-import org.eqasim.core.simulation.vdf.handlers.VDFHorizonHandler;
-import org.eqasim.core.simulation.vdf.handlers.VDFInterpolationHandler;
-import org.eqasim.core.simulation.vdf.handlers.VDFSparseHorizonHandler;
-import org.eqasim.core.simulation.vdf.handlers.VDFTrafficHandler;
+import org.eqasim.core.simulation.vdf.engine.VDFEngineConfigGroup;
+import org.eqasim.core.simulation.vdf.handlers.*;
 import org.eqasim.core.simulation.vdf.travel_time.VDFTravelTime;
 import org.eqasim.core.simulation.vdf.travel_time.function.BPRFunction;
 import org.eqasim.core.simulation.vdf.travel_time.function.VolumeDelayFunction;
+import org.eqasim.core.components.flow.FlowUtils;
 import org.matsim.api.core.v01.network.Network;
 import org.matsim.core.config.ConfigGroup;
 import org.matsim.core.config.groups.ControllerConfigGroup;
@@ -27,6 +32,7 @@ import org.matsim.core.controler.OutputDirectoryHierarchy;
 
 import com.google.inject.Provides;
 import com.google.inject.Singleton;
+import org.matsim.core.router.util.TravelTime;
 
 public class VDFModule extends AbstractEqasimExtension {
 
@@ -36,11 +42,16 @@ public class VDFModule extends AbstractEqasimExtension {
 	protected void installEqasimExtension() {
 		VDFConfigGroup vdfConfig = VDFConfigGroup.getOrCreate(getConfig());
 
-		for (String mode : vdfConfig.getModes()) {
-			addTravelTimeBinding(mode).to(VDFTravelTime.class);
+		 for (String mode : vdfConfig.getModes()) {
+			LOGGER.info("Adding VDF travel time for mode " + mode);
+			addTravelTimeBinding(mode).toProvider(new Provider<TravelTime>() {
+				@Inject
+				VDFTravelTime travelTime;
+				@Override public TravelTime get() { return travelTime.getRoutingTravelTimes(); }
+			}).in(Singleton.class);
 		}
 
-		addControlerListenerBinding().to(VDFUpdateListener.class);
+		addControllerListenerBinding().to(VDFUpdateListener.class);
 		bind(VolumeDelayFunction.class).to(BPRFunction.class);
 
 		switch (vdfConfig.getHandler()) {
@@ -55,6 +66,17 @@ public class VDFModule extends AbstractEqasimExtension {
 			case Interpolation:
 				bind(VDFTrafficHandler.class).to(VDFInterpolationHandler.class);
 				addEventHandlerBinding().to(VDFInterpolationHandler.class);
+				break;
+			case LowMemory:
+				FlowConfigGroup flowConfigGroup = FlowConfigGroup.getOrCreate(getConfig());
+				if (!flowConfigGroup.isActivated()) {
+					LOGGER.warn("LowMemoryHandler requires flow counting to be activated. Activating it now.");
+					flowConfigGroup.setActivate(true);
+					addEventHandlerBinding().to(LinkFlowCounter.class).asEagerSingleton();
+					addControllerListenerBinding().to(LinkFlowCounter.class).asEagerSingleton();
+				}
+
+				bind(VDFTrafficHandler.class).to(LowMemoryHandler.class);
 				break;
 			default:
 				throw new IllegalStateException();
@@ -101,23 +123,29 @@ public class VDFModule extends AbstractEqasimExtension {
 
 	@Provides
 	@Singleton
-	public VDFHorizonHandler provideVDFHorizonHandler(VDFConfigGroup config, Network network, VDFScope scope) {
-		return new VDFHorizonHandler(network, scope, config.getHorizon(), getConfig().global().getNumberOfThreads());
+	public VDFHorizonHandler provideVDFHorizonHandler(VDFConfigGroup config, Network network, VDFScope scope, FlowUtils flowUtils) {
+		return new VDFHorizonHandler(network, scope, config.getHorizon(), getConfig().global().getNumberOfThreads(), flowUtils);
+	}
+
+	@Provides
+	@Singleton
+	public LowMemoryHandler provideLowMemoryHandler(FlowDataSet flowDataSet, VDFScope scope) {
+		return new LowMemoryHandler(flowDataSet, scope);
 	}
 
 	@Provides
 	@Singleton
 	public VDFSparseHorizonHandler provideVDFSparseHorizonHandler(VDFConfigGroup config, Network network,
-			VDFScope scope) {
+			VDFScope scope, FlowUtils flowUtils) {
 		return new VDFSparseHorizonHandler(network, scope, config.getHorizon(),
-				getConfig().global().getNumberOfThreads());
+				getConfig().global().getNumberOfThreads(), flowUtils);
 	}
 
 	@Provides
 	@Singleton
 	public VDFInterpolationHandler provideVDFInterpolationHandler(VDFConfigGroup config, Network network,
-			VDFScope scope) {
-		return new VDFInterpolationHandler(network, scope, 1.0 / config.getHorizon());
+			VDFScope scope, FlowUtils flowUtils) {
+		return new VDFInterpolationHandler(network, scope, 1.0 / config.getHorizon(), flowUtils);
 	}
 
 	@Provides

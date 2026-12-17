@@ -1,5 +1,7 @@
 package org.eqasim.switzerland.ch;
 
+import java.io.IOException;
+
 import org.matsim.api.core.v01.Scenario;
 import org.matsim.core.config.CommandLine;
 import org.matsim.core.config.CommandLine.ConfigurationException;
@@ -9,18 +11,24 @@ import org.matsim.core.config.groups.QSimConfigGroup;
 import org.matsim.core.controler.Controler;
 import org.matsim.core.scenario.ScenarioUtils;
 
+import ch.sbb.matsim.config.SwissRailRaptorConfigGroup;
+import ch.sbb.matsim.mobsim.qsim.SBBTransitModule;
+import ch.sbb.matsim.mobsim.qsim.pt.SBBTransitEngineQSimModule;
+
 public class RunSimulation {
-	static public void main(String[] args) throws ConfigurationException {
+	@SuppressWarnings("deprecation")
+	static public void main(String[] args) throws ConfigurationException, IOException {
 		// set preventwaitingtoentertraffic to y if you want to to prevent that waiting traffic has to wait for space in the link buffer
 		// this is especially important to avoid high waiting times when we cutout scenarios from a larger scenario.
 		CommandLine cmd = new CommandLine.Builder(args) //
 				.requireOptions("config-path") //
 				.allowPrefixes("mode-parameter", "cost-parameter", "preventwaitingtoentertraffic", "samplingRateForPT") //
 				.build();
-
+		
 		SwitzerlandConfigurator configurator = new SwitzerlandConfigurator(cmd);
 		Config config = ConfigUtils.loadConfig(cmd.getOptionStrict("config-path"));
 		configurator.updateConfig(config);
+		configurator.configure(config);
 		cmd.applyConfiguration(config);
 
 		if (cmd.hasOption("preventwaitingtoentertraffic")) {
@@ -31,7 +39,9 @@ public class RunSimulation {
 		}
 
 		Scenario scenario = ScenarioUtils.createScenario(config);
-		
+
+		SwissRailRaptorConfigGroup srrConfigGroup = (SwissRailRaptorConfigGroup) config.getModules().getOrDefault("swissRailRaptor", null);
+		System.out.println("Found the following transfer penalties: " + srrConfigGroup.getModeToModeTransferPenaltyParameterSets());
 
 		configurator.configureScenario(scenario);
 		ScenarioUtils.loadScenario(scenario);
@@ -39,6 +49,16 @@ public class RunSimulation {
 		configurator.adjustPTpcu(scenario);
 		Controler controller = new Controler(scenario);
 		configurator.configureController(controller);
+        controller.addOverridingModule(new PTPassengerCountsModule());
+        controller.addOverridingModule(new PTLinkVolumesModule());
+
+		 // To use the deterministic pt simulation (Part 1 of 2):
+        controller.addOverridingModule(new SBBTransitModule());
+        // To use the deterministic pt simulation (Part 2 of 2):
+        controller.configureQSimComponents(components -> {
+            new SBBTransitEngineQSimModule().configure(components);
+
+        });
 		controller.run();
 	}
 }

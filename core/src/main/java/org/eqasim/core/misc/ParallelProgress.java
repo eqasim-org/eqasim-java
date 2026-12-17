@@ -45,16 +45,10 @@ public class ParallelProgress {
 	}
 
 	private void run() {
-		boolean waitingForStart = true;
-		long startTime = 0;
+		final long startTime = System.currentTimeMillis();
 
 		try {
 			while (currentCount < totalCount) {
-				if (waitingForStart && currentCount > 0) {
-					startTime = System.currentTimeMillis();
-					waitingForStart = false;
-				}
-
 				if (currentCount > lastCount) {
 					List<String> message = new LinkedList<>();
 					message.add(description);
@@ -64,13 +58,13 @@ public class ParallelProgress {
 					final long currentTime = System.currentTimeMillis();
 					final long elapsedTime = (currentTime - startTime) / 1000;
 
-					if (showElapsedTime && elapsedTime > 0.0) {
-						message.add("RT:" + writeTime(elapsedTime));
+					if (showElapsedTime) {
+						message.add("+" + writeTime(elapsedTime));
 					}
 
 					double speed = (double) currentCount / elapsedTime;
 
-					if (showSpeed && elapsedTime > 0.0) {
+					if (showSpeed) {
 						if (speed >= 1.0) {
 							message.add(String.format("%.2fit/s", speed));
 						} else {
@@ -78,11 +72,10 @@ public class ParallelProgress {
 						}
 					}
 
-					if (showRemainingTime && elapsedTime > 0.0) {
+					if (showRemainingTime) {
 						long remainingTime = (long) ((double) (totalCount - currentCount) / speed);
-						message.add("~" + writeTime(remainingTime));
+						message.add("-" + writeTime(remainingTime));
 					}
-
 					logger.info(message);
 				}
 

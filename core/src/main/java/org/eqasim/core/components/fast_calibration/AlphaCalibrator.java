@@ -2,23 +2,23 @@ package org.eqasim.core.components.fast_calibration;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import org.eqasim.core.components.config.EqasimConfigGroup;
 import org.eqasim.core.simulation.mode_choice.parameters.ModeParameters;
 import org.matsim.api.core.v01.Id;
 import org.matsim.api.core.v01.IdMap;
 import org.matsim.api.core.v01.Scenario;
+import org.matsim.api.core.v01.TransportMode;
 import org.matsim.api.core.v01.population.Person;
 import org.matsim.api.core.v01.population.Plan;
 import org.matsim.contribs.discrete_mode_choice.model.DiscreteModeChoiceTrip;
 import org.matsim.contribs.discrete_mode_choice.replanning.TripListConverter;
 import org.matsim.core.controler.OutputDirectoryHierarchy;
 import org.matsim.core.controler.events.IterationStartsEvent;
-import org.yaml.snakeyaml.Yaml;
+import org.matsim.core.controler.events.ShutdownEvent;
 
 import java.io.File;
-import java.io.FileWriter;
 import java.io.IOException;
 import java.io.PrintWriter;
-import java.lang.reflect.Field;
 import java.util.*;
 
 public class AlphaCalibrator implements FastCalibration {
@@ -41,7 +41,7 @@ public class AlphaCalibrator implements FastCalibration {
 
     // Mode share tracking
     private final Map<String, Double> shares = new HashMap<>();
-    private final Set<String> consideredModes = Set.of("car", "pt", "walk", "bike", "car_passenger");
+    private final Set<String> consideredModes = Set.of(TransportMode.car, TransportMode.pt, TransportMode.walk, TransportMode.bike, "car_passenger");
     private int replannedTripsCount = 0;
     private int changedUtilityCount = 0;
 
@@ -50,6 +50,8 @@ public class AlphaCalibrator implements FastCalibration {
     private final OutputDirectoryHierarchy outputHierarchy;
     private final ModeParameters modeParameters;
     private final TripListConverter tripListConverter;
+    private String lastParametersFile = "";
+    private final EqasimConfigGroup eqasimConfigGroup;
 
     public AlphaCalibrator(Scenario scenario,
                            OutputDirectoryHierarchy outputHierarchy,
@@ -58,7 +60,8 @@ public class AlphaCalibrator implements FastCalibration {
                            Map<String, Double> targetModeShares,
                            List<String> modesToCalibrate,
                            double beta,
-                           boolean isActivated) {
+                           boolean isActivated,
+                           EqasimConfigGroup eqasimConfigGroup) {
 
         this.targetModeShares = targetModeShares;
         this.scenario = scenario;
@@ -68,6 +71,7 @@ public class AlphaCalibrator implements FastCalibration {
         this.beta = beta;
         this.isActivated = isActivated;
         this.modesToCalibrate = modesToCalibrate;
+        this.eqasimConfigGroup = eqasimConfigGroup;
 
         if (isActivated) {
             // if the calibration is activated, check the target mode shares and reset the plans creation flag
@@ -148,24 +152,22 @@ public class AlphaCalibrator implements FastCalibration {
     }
 
     private void updateShares() {
-        Map<String, Double> estimatedShares = getEstimatedModeSharesFromPlans();
+        Map<String, Double> estimatedShares = computeModeSharesFromPlans();
         for (String mode : targetModeShares.keySet()) {
             double replannedTripsShare = estimatedShares.getOrDefault(mode, 0.0); //0.0 because maybe no trip was recorded for this mode
             shares.put(mode, replannedTripsShare);
         }
     }
 
-    private Boolean isConsideredPerson(Person person) {
-        Boolean isCrossBorder = (Boolean) person.getAttributes().getAttribute("isCrossBorder");
-        Boolean isFreight = (Boolean) person.getAttributes().getAttribute("isFreight");
-        return !((isCrossBorder != null && isCrossBorder) || (isFreight != null && isFreight));
+    protected boolean NotConsideredPerson(Person person){
+        return !AlphaCalibrationUtils.isConsideredPerson(person);
     }
 
-    private Map<String, Double> getEstimatedModeSharesFromPlans(){
+    private Map<String, Double> computeModeSharesFromPlans(){
         Map<String, Double> estimatedShares = new HashMap<>();
         replannedTripsCount = 0; // Reset the count of replanned plans
         for (Person person : scenario.getPopulation().getPersons().values()) {
-            if (!isConsideredPerson(person)) {
+            if (NotConsideredPerson(person)) {
                 continue; // Skip cross-border and freight agents
             }
 
@@ -178,8 +180,9 @@ public class AlphaCalibrator implements FastCalibration {
                 for (DiscreteModeChoiceTrip trip : trips) {
                     String mode = trip.getInitialMode();
                     boolean sameLocation = trip.getOriginActivity().getCoord().equals(trip.getDestinationActivity().getCoord());
+                    boolean consideredTrip = AlphaCalibrationUtils.isConsideredTrip(trip);
                     // only consider trips with considered modes and different locations
-                    if (consideredModes.contains(mode) && !sameLocation) {
+                    if (consideredTrip && consideredModes.contains(mode) && !sameLocation) {
                         estimatedShares.put(mode, estimatedShares.getOrDefault(mode, 0.0) + 1.0);
                         tripIdx.add(trip.getIndex());
                         replannedTripsCount += 1; // Count the number of replanned plans
@@ -249,21 +252,11 @@ public class AlphaCalibrator implements FastCalibration {
     }
 
     private Map<String, Double> getAlphas() {
-        Map<String, Double> alphas = new HashMap<>();
-		alphas.put("car", modeParameters.car.alpha_u);
-		alphas.put("pt", modeParameters.pt.alpha_u);
-		alphas.put("walk", modeParameters.walk.alpha_u);
-		alphas.put("bike", modeParameters.bike.alpha_u);
-		alphas.put("car_passenger", modeParameters.carPassenger.alpha_u);
-		return alphas;
+        return modeParameters.getASCs();
     }
 
     private void setAlphas(Map<String, Double> alphas) {
-        modeParameters.car.alpha_u = alphas.getOrDefault("car", modeParameters.car.alpha_u);
-		modeParameters.pt.alpha_u = alphas.getOrDefault("pt", modeParameters.pt.alpha_u);
-		modeParameters.walk.alpha_u = alphas.getOrDefault("walk", modeParameters.walk.alpha_u);
-		modeParameters.bike.alpha_u = alphas.getOrDefault("bike", modeParameters.bike.alpha_u);
-		modeParameters.carPassenger.alpha_u = alphas.getOrDefault("car_passenger", modeParameters.carPassenger.alpha_u);
+        modeParameters.setASCs(alphas);
     }
 
     private void saveAlphasToFile(int iteration) {
@@ -291,72 +284,40 @@ public class AlphaCalibrator implements FastCalibration {
             throw new RuntimeException("Error writing shares to file: " + outputFile.getAbsolutePath(), e);
         }
 
-        File outputFile2 = new File(outputHierarchy.getIterationFilename(iteration, "replannedAgents.csv"));
-        try (PrintWriter writer2 = new PrintWriter(outputFile2)) {
-            writer2.println("person;replanned_trips_indices");
-            for (Map.Entry<Id<Person>, List<Integer>> entry : personsTracker.entrySet()) {
-                Id<Person> personId = entry.getKey();
-                List<Integer> tripIndices = entry.getValue();
-                writer2.printf("%s;%s%n", personId.toString(), tripIndices.toString());
-            }
-        } catch (IOException e) {
-            throw new RuntimeException("Error writing shares to file: " + outputFile.getAbsolutePath(), e);
-        }
+//        File outputFile2 = new File(outputHierarchy.getIterationFilename(iteration, "replannedAgents.csv"));
+//        try (PrintWriter writer2 = new PrintWriter(outputFile2)) {
+//            writer2.println("person;replanned_trips_indices");
+//            for (Map.Entry<Id<Person>, List<Integer>> entry : personsTracker.entrySet()) {
+//                Id<Person> personId = entry.getKey();
+//                List<Integer> tripIndices = entry.getValue();
+//                writer2.printf("%s;%s%n", personId.toString(), tripIndices.toString());
+//            }
+//        } catch (IOException e) {
+//            throw new RuntimeException("Error writing shares to file: " + outputFile.getAbsolutePath(), e);
+//        }
 
 
     }
 
     private void saveParametersToYaml(int iteration) throws IOException {
-        String outputFile = outputHierarchy.getIterationFilename(iteration, "mode_parameters.yml");
-        saveToYamlFile(outputFile);
+        lastParametersFile = outputHierarchy.getIterationFilename(iteration, "mode_parameters.yml");
+        modeParameters.saveToYamlFile(lastParametersFile);
     }
 
-    protected Object[][] getParameterObjects() {
-		return new Object[][] {
-				{modeParameters.car, "car"},
-				{modeParameters.pt, "pt"},
-				{modeParameters.bike, "bike"},
-				{modeParameters.walk, "walk"},
-				{modeParameters.drt, "drt"},
-				{modeParameters.carPassenger, "car_passenger"}
-		};
-	}
+    @Override
+    public void notifyShutdown(ShutdownEvent shutdownEvent) {
+        // copy the last parameters file to the main output directory
+        if (isActivated && !lastParametersFile.isEmpty()) {
+            File sourceFile = new File(lastParametersFile);
+            eqasimConfigGroup.setModeParametersPath(sourceFile.getAbsolutePath());
 
-	public void saveToYamlFile(String filePath) throws IOException {
-		Map<String, Object> data = new LinkedHashMap<>();
-		// List of parameter objects and their prefixes
-		Object[][] params = getParameterObjects();
-		for (Object[] entry : params) {
-			Object paramObj = entry[0];
-			String prefix = (String) entry[1];
-			for (Field field : paramObj.getClass().getDeclaredFields()) {
-				field.setAccessible(true);
-				try {
-					data.put(prefix + "." + field.getName(), field.get(paramObj));
-				} catch (IllegalAccessException e) {
-					System.err.println("Warning: Unable to access field " + field.getName() + " in " + paramObj.getClass().getName());
-				}
-			}
-		}
-
-		// Add global fields
-		for (Class<?> clazz = this.getClass(); clazz != null; clazz = clazz.getSuperclass()) {
-			for (Field field : clazz.getDeclaredFields()) {
-				field.setAccessible(true);
-				if (field.getType() == double.class) {
-					try {
-						data.put(field.getName(), field.get(this));
-					} catch (IllegalAccessException e) {
-						// Handle exception as needed
-					}
-				}
-			}
-		}
-
-		Yaml yaml = new Yaml();
-		try (FileWriter writer = new FileWriter(filePath)) {
-			yaml.dump(data, writer);
-		}
-	}
-
+            File destFile = new File(outputHierarchy.getOutputFilenameWithOutputPrefix("mode_parameters.yml"));
+            try {
+                java.nio.file.Files.copy(sourceFile.toPath(), destFile.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                eqasimConfigGroup.setModeParametersPath(sourceFile.getAbsolutePath());
+            } catch (IOException e) {
+                throw new RuntimeException("Error copying mode parameters file to main output directory.", e);
+            }
+        }
+    }
 }

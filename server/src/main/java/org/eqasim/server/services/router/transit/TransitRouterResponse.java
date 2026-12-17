@@ -28,6 +28,9 @@ public class TransitRouterResponse {
 	@JsonProperty("vehicle_legs_by_mode")
 	public Map<String, Integer> vehicleLegsByMode = new HashMap<>();
 
+	@JsonProperty("modes_sequence")
+	public List<String> modesSequence = new LinkedList<>();
+
 	@JsonProperty("access_walk_time_min")
 	public double accessWalkTime_min;
 
@@ -57,6 +60,9 @@ public class TransitRouterResponse {
 
 	@JsonProperty("total_travel_time_min")
 	public double totalTravelTime_min;
+
+	@JsonProperty("total_distance_km")
+	public double total_distance_km;
 
 	@JsonProperty("arrivalTime_s")
 	public double arrivalTime_s;
