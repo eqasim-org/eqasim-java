@@ -113,10 +113,9 @@ public class SwissCarPassengerDetailedUtilityEstimator implements UtilityEstimat
     }
 
     protected double estimateDistanceUtility(DiscreteModeChoiceTrip trip, SwissCarPassengerVariables variables) {
-        // The YAML coefficient already includes the intentional Python export-time long-distance multiplier.
         return parameters.cp.betaDistance_u_km * variables.distance_km / parameters.distanceScale_km
                 + parameters.cp.betaLongDistance_u_km * Math.max(
-                        variables.distance_km - parameters.cp.longDistanceThreshold_km, 0.0);
+                        variables.distance_km - (parameters.cp.longDistanceThreshold_km-7.0), 0.0);
     }
 
     protected double estimateWorkOriginUtility(DiscreteModeChoiceTrip trip) {
