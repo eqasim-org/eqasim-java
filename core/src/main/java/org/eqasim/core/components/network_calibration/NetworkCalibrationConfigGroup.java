@@ -41,7 +41,7 @@ public class NetworkCalibrationConfigGroup extends ReflectiveConfigGroup {
     private String countsFile = "";
     private boolean correctCapacities = true;
     private double minSpeed = 1.0;
-    private double minCapacity = 300.0;
+    private double minCapacity = 400.0;
     private double maxCapacity = 2_000.0;
     private double categoryFivePromotionLaneThreshold = 1.0;
     private double categoryFivePromotionSpeedThreshold = 45.0;
