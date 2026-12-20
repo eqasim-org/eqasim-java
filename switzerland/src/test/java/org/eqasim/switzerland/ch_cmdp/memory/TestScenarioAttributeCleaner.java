@@ -197,6 +197,27 @@ public class TestScenarioAttributeCleaner {
     }
 
     @Test
+    public void retainsTransitServiceMetadataForOutput() {
+        var scenario = ScenarioUtils.createScenario(ConfigUtils.createConfig());
+        var schedule = scenario.getTransitSchedule();
+        var factory = schedule.getFactory();
+        var line = factory.createTransitLine(Id.create("line", org.matsim.pt.transitSchedule.api.TransitLine.class));
+        var route = factory.createTransitRoute(Id.create("route", org.matsim.pt.transitSchedule.api.TransitRoute.class),
+                null, List.of(), "bus");
+        var trip = factory.createDeparture(Id.create("trip", org.matsim.pt.transitSchedule.api.Departure.class), 0);
+        line.getAttributes().putAttribute("agencyId", "operator");
+        route.getAttributes().putAttribute("direction_id", 0);
+        trip.getAttributes().putAttribute("trip_id", "original");
+        route.addDeparture(trip);
+        line.addRoute(route);
+        schedule.addTransitLine(line);
+        ScenarioAttributeCleaner.clean(scenario);
+        assertEquals("operator", line.getAttributes().getAttribute("agencyId"));
+        assertEquals(0, route.getAttributes().getAttribute("direction_id"));
+        assertEquals("original", trip.getAttributes().getAttribute("trip_id"));
+    }
+
+    @Test
     public void retainsAttributeNamesSelectedInNestedConfiguration() {
         var config = ConfigUtils.createConfig();
         var policies = new ConfigGroup("eqasim:policies");
