@@ -134,14 +134,8 @@ public final class ScenarioAttributeCleaner {
                 retain(facility.getAttributes(), Set.of(), configured, "facilities", removed));
         scenario.getTransitSchedule().getFacilities().values().forEach(stop ->
                 retain(stop.getAttributes(), STOP, configured, "transitStops", removed));
-        scenario.getTransitSchedule().getTransitLines().values().forEach(line -> {
-            retain(line.getAttributes(), Set.of(), configured, "transitLines", removed);
-            line.getRoutes().values().forEach(route -> {
-                retain(route.getAttributes(), Set.of(), configured, "transitRoutes", removed);
-                route.getDepartures().values().forEach(departure ->
-                        retain(departure.getAttributes(), Set.of(), configured, "departures", removed));
-            });
-        });
+        // Keep line, route and departure metadata for downstream timetable analysis.
+        // These objects are not restored by ScenarioAttributeArchive.
         cleanVehicles(scenario.getVehicles(), configured, "road", removed);
         cleanVehicles(scenario.getTransitVehicles(), configured, "transit", removed);
         // Top-level CRS/scale attributes are small and needed when writing the scenario.

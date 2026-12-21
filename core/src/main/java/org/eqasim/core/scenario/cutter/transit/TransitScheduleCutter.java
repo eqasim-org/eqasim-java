@@ -1,6 +1,6 @@
 package org.eqasim.core.scenario.cutter.transit;
 
-import java.util.Collections;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedList;
 import java.util.List;
@@ -11,10 +11,8 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.eqasim.core.scenario.cutter.extent.ScenarioExtent;
 import org.matsim.api.core.v01.Id;
-import org.matsim.api.core.v01.network.Link;
-import org.matsim.core.population.routes.LinkNetworkRouteFactory;
-import org.matsim.core.population.routes.NetworkRoute;
 import org.matsim.core.utils.collections.Tuple;
+import org.matsim.core.utils.misc.OptionalTime;
 import org.matsim.pt.transitSchedule.api.Departure;
 import org.matsim.pt.transitSchedule.api.MinimalTransferTimes;
 import org.matsim.pt.transitSchedule.api.MinimalTransferTimes.MinimalTransferTimesIterator;
@@ -24,6 +22,7 @@ import org.matsim.pt.transitSchedule.api.TransitRouteStop;
 import org.matsim.pt.transitSchedule.api.TransitSchedule;
 import org.matsim.pt.transitSchedule.api.TransitScheduleFactory;
 import org.matsim.pt.transitSchedule.api.TransitStopFacility;
+import org.matsim.utils.objectattributes.attributable.AttributesUtils;
 
 public class TransitScheduleCutter {
 	private final static Logger log = LogManager.getLogger(TransitScheduleCutter.class);
@@ -36,98 +35,82 @@ public class TransitScheduleCutter {
 		this.crossingPointFinder = crossingPointFinder;
 	}
 
-	private List<TransitRouteStop> reduceStopSequence(List<TransitRouteStop> originalSequence) {
-		List<StopSequenceCrossingPoint> crossingPoints = crossingPointFinder.findCrossingPoints(originalSequence);
+	private record StopRange(int first, int last) { }
 
-		if (crossingPoints.size() == 0) {
-			if (!extent.isInside(originalSequence.get(0).getStopFacility().getCoord())) {
-				// The entire route is outside
-				return Collections.emptyList();
-			} else {
-				// The entire route is inside
-				return originalSequence;
-			}
-		} else {
-			// There is at least one crossing point.
-			StopSequenceCrossingPoint firstCrossingPoint = crossingPoints.get(0);
-			StopSequenceCrossingPoint lastCrossingPoint = crossingPoints.get(crossingPoints.size() - 1);
-
-			// Include the adjacent outside stops; subList has an exclusive end index.
-			int firstIndex = firstCrossingPoint.isOutgoing ? 0 : firstCrossingPoint.index;
-			int lastIndex = lastCrossingPoint.isOutgoing ? lastCrossingPoint.index + 2 : originalSequence.size();
-
-			return originalSequence.subList(firstIndex, lastIndex);
+	private StopRange retainedStops(List<TransitRouteStop> stops) {
+		if (stops.size() < 2) return null;
+		var crossings = crossingPointFinder.findCrossingPoints(stops);
+		if (crossings.isEmpty()) {
+			return extent.isInside(stops.getFirst().getStopFacility().getCoord())
+					? new StopRange(0, stops.size() - 1) : null;
 		}
+		// Keep one outside neighbour at each boundary and all intermediate excursions.
+		var first = crossings.getFirst();
+		var last = crossings.getLast();
+		return new StopRange(first.isOutgoing ? 0 : first.index,
+				last.isOutgoing ? last.index + 1 : stops.size() - 1);
 	}
 
-	private NetworkRoute reduceNetworkRoute(NetworkRoute originalRoute, Id<Link> startLinkId, Id<Link> endLinkId) {
-		List<Id<Link>> originalLinkIds = new LinkedList<>(originalRoute.getLinkIds());
-		originalLinkIds.add(0, originalRoute.getStartLinkId());
-		originalLinkIds.add(originalRoute.getEndLinkId());
-
-		int startIndex = -1;
-		int endIndex = -1;
-
-		for (int i = 0; i < originalLinkIds.size(); i++) {
-			if (originalLinkIds.get(i).equals(startLinkId)) {
-				startIndex = i;
-				break;
-			}
+	private static OptionalTime shifted(OptionalTime offset, double shift, TransitRoute route, int index) {
+		if (offset.isUndefined()) return offset;
+		if (offset.seconds() < shift) {
+			throw new IllegalArgumentException("Offset before new origin on route " + route.getId() + ", stop " + index);
 		}
-
-		for (int i = originalLinkIds.size() - 1; i >= 0; i--) {
-			if (originalLinkIds.get(i).equals(endLinkId)) {
-				endIndex = i;
-				break;
-			}
-		}
-
-		if (startIndex == -1 || endIndex == -1) {
-			throw new IllegalStateException();
-		}
-
-		Id<Link> reducedStartLinkId = originalLinkIds.get(startIndex);
-		Id<Link> reducedEndLinkId = originalLinkIds.get(endIndex);
-		List<Id<Link>> reducedLinkIds = startIndex == endIndex ? new LinkedList<>()
-				: originalLinkIds.subList(startIndex + 1, endIndex);
-
-		NetworkRoute reducedRoute = (NetworkRoute) new LinkNetworkRouteFactory().createRoute(reducedStartLinkId,
-				reducedEndLinkId);
-		reducedRoute.setLinkIds(reducedStartLinkId, reducedLinkIds, reducedEndLinkId);
-
-		return reducedRoute;
+		return OptionalTime.defined(offset.seconds() - shift);
 	}
 
-	private TransitRoute reduceRoute(TransitRoute originalRoute, TransitScheduleFactory factory) {
-		List<TransitRouteStop> reducedStopSequence = reduceStopSequence(originalRoute.getStops());
-
-		if (reducedStopSequence.size() < 2) {
-			return null;
-		} else {
-			Id<Link> routeStartLinkId = reducedStopSequence.get(0).getStopFacility().getLinkId();
-			Id<Link> routeEndLinkId = reducedStopSequence.get(reducedStopSequence.size() - 1).getStopFacility()
-					.getLinkId();
-			NetworkRoute reducedNetworkRoute = reduceNetworkRoute(originalRoute.getRoute(), routeStartLinkId,
-					routeEndLinkId);
-
-			TransitRoute reducedRoute = factory.createTransitRoute(originalRoute.getId(), reducedNetworkRoute,
-					reducedStopSequence, originalRoute.getTransportMode());
-
-			for (Departure originalDeparture : originalRoute.getDepartures().values()) {
-				// Stop offsets are retained, so departures must also retain their original time.
-				Departure reducedDeparture = factory.createDeparture(originalDeparture.getId(),
-						originalDeparture.getDepartureTime());
-				reducedDeparture.setVehicleId(originalDeparture.getVehicleId());
-				reducedRoute.addDeparture(reducedDeparture);
-			}
-
-			return reducedRoute;
+	private static TransitRouteStop rebaseStop(TransitRoute route, int index, double shift, TransitScheduleFactory factory) {
+		var stop = route.getStops().get(index);
+		var arrival = shifted(stop.getArrivalOffset(), shift, route, index);
+		var departure = stop.getDepartureOffset();
+		// pt2matsim writes 00:00:00 for a terminal without an onward departure.
+		// Preserve that sentinel. Replacing it with the arrival creates an extra
+		// QSim hold when awaitDeparture is true and the vehicle arrives early.
+		boolean terminalPlaceholder = index == route.getStops().size() - 1 && departure.orElse(-1) == 0;
+		if (!terminalPlaceholder) {
+			departure = shifted(departure, shift, route, index);
 		}
+		var copy = factory.createTransitRouteStop(stop.getStopFacility(), arrival, departure);
+		copy.setAwaitDepartureTime(stop.isAwaitDepartureTime());
+		copy.setAllowBoarding(stop.isAllowBoarding());
+		copy.setAllowAlighting(stop.isAllowAlighting());
+		copy.setMinimumStopDuration(stop.getMinimumStopDuration());
+		return copy;
+	}
+
+	private TransitRoute reduceRoute(TransitRoute original, TransitScheduleFactory factory) {
+		var stops = original.getStops();
+		var range = retainedStops(stops);
+		if (range == null) return null;
+
+		// Spawn at the retained arrival, preserving dwell and every absolute service time.
+		// This also repairs previously cut schedules whose first offset is still positive.
+		var first = stops.get(range.first());
+		double shift = first.getArrivalOffset().or(first.getDepartureOffset()).orElseThrow(
+				() -> new IllegalArgumentException("Missing origin time on route " + original.getId()));
+		var retained = new ArrayList<TransitRouteStop>(range.last() - range.first() + 1);
+		for (int i = range.first(); i <= range.last(); i++) {
+			retained.add(shift == 0 ? stops.get(i) : rebaseStop(original, i, shift, factory));
+		}
+		var path = TransitLinkSequence.clip(original, range.first(), range.last());
+		var route = factory.createTransitRoute(original.getId(), path, retained, original.getTransportMode());
+		route.setDescription(original.getDescription());
+		AttributesUtils.copyAttributesFromTo(original, route);
+
+		for (Departure source : original.getDepartures().values()) {
+			var departure = factory.createDeparture(source.getId(), source.getDepartureTime() + shift);
+			departure.setVehicleId(source.getVehicleId());
+			AttributesUtils.copyAttributesFromTo(source, departure);
+			departure.setChainedDepartures(source.getChainedDepartures());
+			route.addDeparture(departure);
+		}
+		return route;
 	}
 
 	private TransitLine reduceLine(TransitLine originalLine, TransitScheduleFactory factory) {
 		TransitLine reducedLine = factory.createTransitLine(originalLine.getId());
 		reducedLine.setName(originalLine.getName());
+		AttributesUtils.copyAttributesFromTo(originalLine, reducedLine);
 
 		for (TransitRoute originalRoute : originalLine.getRoutes().values()) {
 			TransitRoute reducedRoute = reduceRoute(originalRoute, factory);
@@ -138,6 +121,16 @@ public class TransitScheduleCutter {
 		}
 
 		return reducedLine.getRoutes().size() == 0 ? null : reducedLine;
+	}
+
+	private static void retainConnections(TransitSchedule schedule, Departure departure) {
+		if (departure.getChainedDepartures().isEmpty()) return;
+		departure.setChainedDepartures(departure.getChainedDepartures().stream().filter(chain -> {
+			var target = schedule.getTransitLines().get(chain.getChainedTransitLineId());
+			if (target == null) return false;
+			var service = target.getRoutes().get(chain.getChainedRouteId());
+			return service != null && service.getDepartures().containsKey(chain.getChainedDepartureId());
+		}).toList());
 	}
 
 	public void run(TransitSchedule schedule) {
@@ -162,6 +155,8 @@ public class TransitScheduleCutter {
 
 		for (TransitLine line : schedule.getTransitLines().values()) {
 			for (TransitRoute route : line.getRoutes().values()) {
+				// Connections to removed services must not dangle in the output XML.
+				route.getDepartures().values().forEach(departure -> retainConnections(schedule, departure));
 				for (TransitRouteStop stop : route.getStops()) {
 					reducedFacilities.add(stop.getStopFacility());
 				}

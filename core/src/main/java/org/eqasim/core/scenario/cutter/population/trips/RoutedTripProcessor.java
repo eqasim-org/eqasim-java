@@ -9,6 +9,7 @@ import org.eqasim.core.components.transit.departure.DepartureFinder.NoDepartureF
 import org.eqasim.core.scenario.cutter.extent.LinkRegionClassifier;
 import org.eqasim.core.scenario.cutter.extent.ScenarioExtent;
 import org.eqasim.core.scenario.cutter.population.trips.crossing.network.NetworkRouteCrossingPointFinder;
+import org.eqasim.core.scenario.cutter.transit.TransitLinkSequence;
 import org.matsim.api.core.v01.Coord;
 import org.matsim.api.core.v01.Id;
 import org.matsim.api.core.v01.network.Link;
@@ -220,7 +221,9 @@ public class RoutedTripProcessor implements TripProcessor {
             var clippedRoute = new DefaultTransitPassengerRoute(firstStop.getStopFacility(), line, service, lastStop.getStopFacility());
             clippedRoute.setBoardingTime(boarding);
             clippedRoute.setTravelTime(Math.max(0, arrival - startTime));
-            clippedRoute.setDistance(transitDistance(service.getRoute(), stops, start, end));
+            // The passenger boards at the end of the access link.
+            clippedRoute.setDistance(TransitLinkSequence.between(service, start, end).stream().skip(1)
+                    .mapToDouble(id -> network.getLinks().get(id).getLength()).sum());
             Leg clipped = PopulationUtils.createLeg(leg);
             clipped.setRoute(clippedRoute);
             clipped.setDepartureTime(startTime);
@@ -260,22 +263,6 @@ public class RoutedTripProcessor implements TripProcessor {
         Leg leg = outsideLeg(from, to, time, time);
         leg.setMode("walk"); leg.setRoutingMode(routingMode);
         return leg;
-    }
-
-    /** Resolve stops in traversal order rather than matching the first occurrence of a repeated link. */
-    private double transitDistance(NetworkRoute route, List<TransitRouteStop> stops, int start, int end) {
-        List<Id<Link>> links = new ArrayList<>();
-        links.add(route.getStartLinkId()); links.addAll(route.getLinkIds()); links.add(route.getEndLinkId());
-        int cursor = 0, firstLink = -1;
-        for (int i = 0; i <= end; i++) {
-            Id<Link> stopLink = stops.get(i).getStopFacility().getLinkId();
-            if (i > 0 && stops.get(i - 1).getStopFacility().getId().equals(stops.get(i).getStopFacility().getId())) cursor++;
-            while (cursor < links.size() && !links.get(cursor).equals(stopLink)) cursor++;
-            if (cursor == links.size()) throw new IllegalArgumentException("PT stop is not on its network route: " + stopLink);
-            if (i == start) firstLink = cursor;
-        }
-        return links.subList(firstLink + 1, cursor + 1).stream()
-                .mapToDouble(id -> network.getLinks().get(id).getLength()).sum();
     }
 
     private static double departureOffset(TransitRouteStop stop) {

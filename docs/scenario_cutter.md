@@ -39,6 +39,20 @@ The cutter processes the population even
 with `--skip-routing true`; this flag skips only final routing. The output is
 validated in both modes.
 
+## Transit schedules
+
+Both cutter modes shift the vehicle start to the first retained arrival (or
+departure when arrival is undefined). Subtracting the same shift from every
+defined offset preserves absolute times and the first stop's dwell. A zero
+terminal departure placeholder stays zero so an early vehicle can finish
+without an extra wait. Repeating the cut at the same extent leaves times unchanged.
+
+The cutter walks the original stop sequence to locate the retained link
+occurrences. Passenger distances use the same path, excluding the boarding
+link. Line, route and departure attributes survive cutting and Swiss scenario
+lightening. The cutter preserves supplied directions and stop permissions.
+Missing GTFS metadata must be supplied during conversion.
+
 ## One-way border endpoints
 
 Car-only terminal connectors are recognized by their complete XML link ID:
