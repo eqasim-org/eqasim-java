@@ -186,8 +186,7 @@ public class RunScenarioCutter {
 
 		// "Cut" config
 		// (we need to reload it, because it has become locked at this point)
-		config = ConfigUtils.loadConfig(cmd.getOptionStrict("config-path"));
-		configurator.updateConfig(config);
+		config = CutterConfigLoader.load(cmd);
 		cmd.applyConfiguration(config);
 		ConfigCutter configCutter = new ConfigCutter(prefix);
 		configCutter.run(config);
