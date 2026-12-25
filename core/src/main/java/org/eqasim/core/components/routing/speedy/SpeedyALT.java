@@ -140,6 +140,12 @@ public class SpeedyALT implements LeastCostPathCalculator {
 		}
 
 		double estimation = astarData.estimate(startNodeIndex, destinationFrom, destinationTo);
+		// A one-sided infinite landmark difference proves no finite path to any
+		// eligible approach. Infinite queue keys also destroy best-first order.
+		if (estimation == Double.POSITIVE_INFINITY) {
+			lastExpanded = lastQueuePeak = 0;
+			return null;
+		}
 
 		setData(startNodeIndex, 0, startTime);
 		workspace.incoming(startNodeIndex, -1);
@@ -195,6 +201,7 @@ public class SpeedyALT implements LeastCostPathCalculator {
 					}
 				} else {
 					estimation = astarData.estimate(toNode, destinationFrom, destinationTo);
+					if (estimation == Double.POSITIVE_INFINITY) continue;
 					setData(toNode, newCost, newTime);
 					this.pq.insert(toNode, newCost + estimation);
 					workspace.incoming(toNode, linkIdx);

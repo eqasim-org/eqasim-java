@@ -196,11 +196,17 @@ public class TestMemoryEfficientSpeedyALT {
         assertFalse(optimized.getSearchStatistics().dense());
         same(reference.calcLeastCostPath(from, isolated, 18000, null, null),
                 optimized.calcLeastCostPath(from, isolated, 18000, null, null));
+        assertEquals(0, optimized.getSearchStatistics().lastVisited());
+        // The isolated target is rejected before queueing. A trip to the opposite
+        // corner at peak travel time still fills the workspace before reuse.
+        Node far = network.getNodes().get(Id.createNodeId("n222:19:19"));
+        same(reference.calcLeastCostPath(from, far, 18000, null, null),
+                optimized.calcLeastCostPath(from, far, 18000, null, null));
         assertTrue(optimized.getSearchStatistics().maxVisited() >= 400);
         same(reference.calcLeastCostPath(from, near, 18900, null, null),
                 optimized.calcLeastCostPath(from, near, 18900, null, null));
         assertTrue(optimized.getSearchStatistics().dense());
-        assertEquals(3, optimized.getSearchStatistics().queries());
+        assertEquals(4, optimized.getSearchStatistics().queries());
     }
 
     @Test public void differentLowerBoundsGetSeparateLandmarksAndConcurrentRequestsShareCompatibleData() throws Exception {
