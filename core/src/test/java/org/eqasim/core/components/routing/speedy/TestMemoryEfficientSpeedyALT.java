@@ -320,9 +320,19 @@ public class TestMemoryEfficientSpeedyALT {
         int width = 2 * (int) field(originalData, "landmarksCount");
         int dense = 0;
         for (int i = 0; i < oldNodes.length; i++) if (oldNodes[i] != null) {
-            for (int j = 0; j < width; j++) assertEquals("landmark state=" + i + " column=" + j,
-                    Double.doubleToLongBits(before[i * width + j]), Double.doubleToLongBits((j & 1) == 0
-                            ? after.getTravelCostFromLandmark(dense, j / 2) : after.getTravelCostToLandmark(dense, j / 2)));
+            for (int j = 0; j < width; j++) {
+                // MATSim 2026 overwrites an original row with minima from its approach states.
+                // Recreate only that legacy view for comparison, keeping each real row exact.
+                double value = Double.POSITIVE_INFINITY;
+                SpeedyGraph graph = after.graph;
+                for (int state = dense; state >= 0; state = graph.getNextEquivalentNode(state)) {
+                    value = Math.min(value, (j & 1) == 0 ? after.getTravelCostFromLandmark(state, j / 2)
+                            : after.getTravelCostToLandmark(state, j / 2));
+                    if (!graph.hasTurnRestrictions() || dense >= graph.originalNodeCount) break;
+                }
+                assertEquals("landmark state=" + i + " column=" + j,
+                        Double.doubleToLongBits(before[i * width + j]), Double.doubleToLongBits(value));
+            }
             dense++;
         }
         assertEquals(((SpeedyGraph) field(optimized, "graph")).nodeCount, dense);
