@@ -91,12 +91,16 @@ public class SpeedyALT implements LeastCostPathCalculator {
 			int maxExpanded, int lastQueuePeak, int maxQueuePeak, int recordCapacity, boolean dense, long primitiveBytes) { }
 
 	public Path calcLeastCostPath(Link fromLink, Link toLink, double starttime, final Person person, final Vehicle vehicle) {
+		return calcLeastCostPath(fromLink, toLink, starttime, person, vehicle, Double.POSITIVE_INFINITY);
+	}
 
+	/** Inclusive bound on the cost between the two endpoint links, in disutility units. */
+	public Path calcLeastCostPath(Link fromLink, Link toLink, double starttime, Person person, Vehicle vehicle, double maxCost) {
+		if (Double.isNaN(maxCost)) throw new IllegalArgumentException("maxCost must be a number");
 		int startNodeIndex = graph.getStartNodeIndex(fromLink);
 		int endNodeIndex = graph.getNodeIndex(toLink.getFromNode());
-
-		Path path = calcLeastCostPathImpl(startNodeIndex, endNodeIndex, starttime, person, vehicle, toLink);
-		if(path == null) {
+		Path path = calcLeastCostPathImpl(startNodeIndex, endNodeIndex, starttime, person, vehicle, toLink, maxCost);
+		if (path == null && maxCost == Double.POSITIVE_INFINITY) {
 			LOG.warn("No route was found from link " + fromLink.getId() + " to link " + toLink.getId() + ". Some possible reasons:");
 		  LOG.warn("  * Network is not connected.  Run NetworkUtils.cleanNetwork(Network network, Set<String> modes).") ;
 			LOG.warn("  * Network for considered mode does not even exist.  Modes need to be entered for each link in network.xml.");
@@ -108,7 +112,7 @@ public class SpeedyALT implements LeastCostPathCalculator {
 
 	@Override
 	public Path calcLeastCostPath(Node startNode, Node endNode, double startTime, Person person, Vehicle vehicle) {
-		Path path = calcLeastCostPathImpl(graph.getNodeIndex(startNode), graph.getNodeIndex(endNode), startTime, person, vehicle, null);
+		Path path = calcLeastCostPathImpl(graph.getNodeIndex(startNode), graph.getNodeIndex(endNode), startTime, person, vehicle, null, Double.POSITIVE_INFINITY);
 		if(path == null) {
       LOG.warn("No route was found from node " + startNode.getId() + " to node " + endNode.getId() + ". Some possible reasons:");
 		  LOG.warn("  * Network is not connected.  Run NetworkUtils.cleanNetwork(Network network, Set<String> modes).") ;
@@ -120,7 +124,7 @@ public class SpeedyALT implements LeastCostPathCalculator {
 	}
 
 	private Path calcLeastCostPathImpl(int startNodeIndex, int endNodeIndex, double startTime, Person person, Vehicle vehicle,
-			Link destinationLink) {
+			Link destinationLink, double maxCost) {
 		pq.clear();
 		if (workspace.beginQuery()) pq.useDensePositions();
 		queries++;
@@ -130,65 +134,26 @@ public class SpeedyALT implements LeastCostPathCalculator {
 		int startDeadend = this.astarData.getNodeDeadend(startNodeIndex);
 		int endDeadend = this.astarData.getNodeDeadend(endNodeIndex);
 
-		for (int i = 0; i < destinationFrom.length; i++) {
-			destinationFrom[i] = astarData.getTravelCostFromLandmark(endNodeIndex, i);
-			destinationTo[i] = astarData.getTravelCostToLandmark(endNodeIndex, i);
+		if (maxCost < 0 || !astarData.prepareDestination(endNodeIndex, destinationLink, destinationFrom, destinationTo)) {
+			lastExpanded = lastQueuePeak = 0;
+			return null;
 		}
 
-		// A node destination accepts every colored approach. A link destination
-		// accepts only approaches permitting its final turn. Bound both against
-		// all equivalent states: the uncolored state alone can overestimate a
-		// colored goal and stop at a longer route. Including forbidden approaches
-		// is conservative.
-		if (hasTurnRestrictions) {
-			// The original state's backward row may have been reduced by
-			// consolidation with a colored landmark at this physical node.
-			// Its true value is no longer recoverable. Disable that bound only
-			// for destinations with colored copies, without another landmark table.
-			if (graph.getNextEquivalentNode(endNodeIndex) >= 0) {
-				java.util.Arrays.fill(destinationTo, Double.POSITIVE_INFINITY);
-			}
-			for (int goal = graph.getNextEquivalentNode(endNodeIndex); goal >= 0;
-					goal = graph.getNextEquivalentNode(goal)) {
-				for (int i = 0; i < destinationFrom.length; i++) {
-					destinationFrom[i] = Math.min(destinationFrom[i], astarData.getTravelCostFromLandmark(goal, i));
-				}
-			}
-		}
 		double estimation = astarData.estimate(startNodeIndex, destinationFrom, destinationTo);
 
 		setData(startNodeIndex, 0, startTime);
 		workspace.incoming(startNodeIndex, -1);
-		this.pq.insert(startNodeIndex, 0 + estimation);
+		this.pq.insert(startNodeIndex, estimation);
 		boolean foundEndNode = false;
 
 		while (!this.pq.isEmpty()) {
 			final int nodeIdx = this.pq.poll();
-			if (!hasTurnRestrictions && nodeIdx == endNodeIndex) {
+			// The heuristic is zero at every eligible goal. The first such state
+			// popped is optimal; node queries impose no outgoing turn.
+			if (graph.getOriginalNodeIndex(nodeIdx) == endNodeIndex
+					&& (!hasTurnRestrictions || destinationLink == null || graph.canEnterLink(nodeIdx, destinationLink))) {
 				foundEndNode = true;
-				break;
-			}
-			// if turn restrictions are used, we might be on a colored node, so check for the original node
-			// The routing module appends the destination link to our path. Reaching
-			// its from-node is insufficient if this colored approach forbids that
-			// final turn. Continue searching for a legal approach instead.
-			if (hasTurnRestrictions && this.graph.getOriginalNodeIndex(nodeIdx) == endNodeIndex
-					&& (destinationLink == null || graph.canEnterLink(nodeIdx, destinationLink))) {
-				foundEndNode = true;
-				// MATSim 2026: different colored approaches have the same ALT
-				// estimate. Select the cheapest destination already on the frontier.
-				int bestNodeIndex = nodeIdx;
-				double bestCost = getCost(nodeIdx);
-				for (int i = 0; i < this.pq.size(); i++) {
-					int candidate = this.pq.nodeAt(i);
-					if (this.graph.getOriginalNodeIndex(candidate) == endNodeIndex
-							&& (destinationLink == null || graph.canEnterLink(candidate, destinationLink))
-							&& getCost(candidate) < bestCost) {
-						bestNodeIndex = candidate;
-						bestCost = getCost(candidate);
-					}
-				}
-				endNodeIndex = bestNodeIndex;
+				endNodeIndex = nodeIdx;
 				break;
 			}
 
@@ -216,6 +181,9 @@ public class SpeedyALT implements LeastCostPathCalculator {
 						: timeAwareDisutility.getLinkTravelDisutility(link, currTime, person, vehicle, travelTime);
 				double newCost = currCost + travelCost;
 
+				// Bound actual cost. Subtracting two large landmark distances
+				// can round a path exactly at the limit above the cutoff.
+				if (newCost > maxCost) continue;
 				if (workspace.contains(toNode)) {
 					// this node was already visited in this route-query
 					double oldCost = getCost(toNode);

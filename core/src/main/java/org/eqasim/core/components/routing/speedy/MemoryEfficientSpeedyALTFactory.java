@@ -12,7 +12,6 @@ import java.util.List;
 import java.util.Map;
 
 import org.matsim.api.core.v01.network.Network;
-import org.matsim.core.router.util.LeastCostPathCalculator;
 import org.matsim.core.router.util.LeastCostPathCalculatorFactory;
 import org.matsim.core.router.util.TravelDisutility;
 import org.matsim.core.router.util.TravelTime;
@@ -48,7 +47,7 @@ public final class MemoryEfficientSpeedyALTFactory implements LeastCostPathCalcu
     // Atomic publication also prevents concurrent duplicate graph/preprocessing
     // allocations. Searches themselves run independently without this lock.
     @Override
-    public LeastCostPathCalculator createPathCalculator(Network network,
+    public SpeedyALT createPathCalculator(Network network,
             TravelDisutility travelCosts, TravelTime travelTimes) {
         SpeedyALTData matching = prepare(network, travelCosts);
         // Only shared preprocessing needs publication under the lock. Every worker

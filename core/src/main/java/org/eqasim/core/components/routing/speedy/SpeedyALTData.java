@@ -49,6 +49,12 @@ class SpeedyALTData {
 		this.toLandmarks = new LandmarkTable(graph.nodeCount, landmarksCount);
 		this.deadendData = new int[graph.nodeCount];
 
+		if (landmarksCount == 0) {
+			// Dijkstra needs no landmark preprocessing or dead-end pruning.
+			Arrays.fill(deadendData, -1);
+			this.minTravelCostPerLength = 0;
+			return;
+		}
 		this.findDeadEnds();
 		this.calcLandmarks();
 		this.fromLandmarks.compact();
@@ -316,11 +322,6 @@ class SpeedyALTData {
 				}
 			}
 		}
-
-		if(graph.hasTurnRestrictions()) {
-			consolidateColoredNodes(data);
-		}
-
 	}
 
 	private void calculateTreeBackward(int node, Scratch work) {
@@ -355,26 +356,7 @@ class SpeedyALTData {
 				}
 			}
 		}
-
-		if(graph.hasTurnRestrictions()) {
-			consolidateColoredNodes(data);
-		}
-
 	}
-
-	private void consolidateColoredNodes(double[] data) {
-		// update node values with the minimum of their colored copies, if any
-		for (int i = graph.originalNodeCount; i < graph.nodeCount; i++) {
-            int uncoloredIndex = graph.getOriginalNodeIndex(i);
-            double uncoloredCost = data[uncoloredIndex];
-            double coloredCost = data[i];
-            if (Double.isFinite(uncoloredCost)) {
-                if (coloredCost < uncoloredCost) data[uncoloredIndex] = coloredCost;
-            } else {
-                data[uncoloredIndex] = coloredCost;
-            }
-        }
-    }
 
 	int getNodeDeadend(int nodeIndex) {
 		return this.deadendData[nodeIndex];
@@ -395,32 +377,40 @@ class SpeedyALTData {
 	long landmarkBytes() { return fromLandmarks.bytes() + toLandmarks.bytes(); }
 	long uncompressedLandmarkBytes() { return fromLandmarks.uncompressedBytes() + toLandmarks.uncompressedBytes(); }
 
-	/** Both destination APIs need conservative bounds for equivalent turn-restriction states. */
+	/**
+	 * Preserve the exact two landmark distances for every approach state. A vehicle
+	 * can finish at any approach that permits the requested exit. For each landmark
+	 * L, both d(L,t) - d(L,n) and d(n,L) - d(t,L) must bound the cost to ANY
+	 * eligible t. Take the minimum of the former and the maximum subtrahend of
+	 * the latter. Never write these query-specific values back into the tables.
+	 */
+	boolean prepareDestination(int end, Link exit, double[] from, double[] to) {
+		Arrays.fill(from, Double.POSITIVE_INFINITY);
+		Arrays.fill(to, Double.NEGATIVE_INFINITY);
+		boolean found = false;
+		for (int goal = end; goal >= 0; goal = graph.hasTurnRestrictions() ? graph.getNextEquivalentNode(goal) : -1) {
+			if (exit != null && graph.hasTurnRestrictions() && !graph.canEnterLink(goal, exit)) continue;
+			found = true;
+			for (int i = 0; i < landmarksCount; i++) {
+				from[i] = Math.min(from[i], getTravelCostFromLandmark(goal, i));
+				to[i] = Math.max(to[i], getTravelCostToLandmark(goal, i));
+			}
+		}
+		return found;
+	}
+
 	double estimate(int node, double[] destinationFrom, double[] destinationTo) {
-		boolean restricted = graph.hasTurnRestrictions();
+		if (landmarksCount == 0) return 0;
 		int fromRow = fromLandmarks.row(node), toRow = toLandmarks.row(node);
 		double[] from = fromLandmarks.block(fromRow), to = toLandmarks.block(toRow);
 		int fromOffset = fromLandmarks.offset(fromRow), toOffset = toLandmarks.offset(toRow);
 		double best = 0;
-		// Preprocessing consolidates original nodes with the minimum of their
-		// colored copies. Such a forward distance can be too small for this
-		// exact search state, so its subtraction is not a safe lower bound.
-		// The caller also disables a backward bound whose destination row was
-		// consolidated. This applies to both node and link destinations.
-		boolean useForward = !restricted || node >= graph.originalNodeCount
-				|| graph.getNextEquivalentNode(node) < 0;
 		for (int i = 0; i < landmarksCount; i++) {
-			if (!restricted) {
-				double estimate = Math.max(to[toOffset + i] - destinationTo[i], destinationFrom[i] - from[fromOffset + i]);
-				if (estimate > best) best = estimate;
-			} else {
-				// Evaluate independently: infinity minus infinity is NaN and
-				// must not hide the other, finite lower bound.
-				double backward = to[toOffset + i] - destinationTo[i];
-				if (backward > best) best = backward;
-				double forward = useForward ? destinationFrom[i] - from[fromOffset + i] : 0;
-				if (forward > best) best = forward;
-			}
+			// An unreachable landmark may yield infinity - infinity in only one direction.
+			double backward = to[toOffset + i] - destinationTo[i];
+			if (backward > best) best = backward;
+			double forward = destinationFrom[i] - from[fromOffset + i];
+			if (forward > best) best = forward;
 		}
 		return best;
 	}
