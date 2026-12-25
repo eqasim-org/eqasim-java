@@ -150,6 +150,18 @@ public class TestDestinationLinkRestrictions {
         }
     }
 
+    @Test public void disconnectedTargetDoesNotExpandInfinitePriorityStates() {
+        Network n = NetworkUtils.createNetwork();
+        Node a = node(n, "island-a", 0, 0), b = node(n, "island-b", 1, 0);
+        Node c = node(n, "island-c", 2, 0), d = node(n, "island-d", 3, 0), x = node(n, "island-x", 4, 0);
+        Link start = link(n, "ab", a, b, 1), via = link(n, "bc", b, c, 1), target = link(n, "dx", d, x, 1);
+        link(n, "cb", c, b, 1);
+        var calculator = new MemoryEfficientSpeedyALTFactory().createPathCalculator(n, COST,
+                (l, t, p, v) -> { throw new AssertionError("No edge should be explored"); });
+        assertNull(calculator.calcLeastCostPath(start, target, 0, null, null, 100));
+        assertTrue(calculator.calcLeastCostPath(start, via, 0, null, null, 0).links.isEmpty());
+    }
+
     @Test public void restrictedGridMatchesDijkstraForAllLinkPairs() {
         Network n = TestMemoryEfficientSpeedyALT.grid(5, true, 741);
         var graph = SpeedyGraphBuilder.build(n, "car");
