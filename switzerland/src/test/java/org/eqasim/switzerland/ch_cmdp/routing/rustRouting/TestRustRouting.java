@@ -25,6 +25,59 @@ import java.util.*;
 import java.util.concurrent.*;
 
 public class TestRustRouting {
+    @Test
+    public void snapshotUsesCapturedSettingsWhileControllerChangesScoring() throws Exception {
+        var scenario = scenario();
+        var inputs = RustTimetableSnapshot.Inputs.capture(scenario);
+        var initial = new RustTimetableSnapshot(scenario, null, false, inputs);
+        var file = java.nio.file.Files.createTempFile("rust-config-capture-", ".bin");
+        try {
+            initial.write(file);
+            String expected = initial.costsJson();
+            // Fail deterministically on any later config access instead of relying on a rare CME.
+            var guarded = org.mockito.Mockito.spy(scenario);
+            org.mockito.Mockito.doThrow(new AssertionError("Worker accessed live MATSim config"))
+                    .when(guarded).getConfig();
+            var worker = Executors.newSingleThreadExecutor();
+            try {
+                var result = worker.submit(() -> {
+                    var snapshot = new RustTimetableSnapshot(guarded, null, false, inputs);
+                    snapshot.write(file);
+                    return snapshot.costsJson();
+                });
+                for (int i = 0; i < 100; i++)
+                    scenario.getConfig().scoring().addActivityParams(
+                            new org.matsim.core.config.groups.ScoringConfigGroup.ActivityParams("startup-" + i));
+                ConfigUtils.addOrGetModule(scenario.getConfig(), SwissRailRaptorConfigGroup.class)
+                        .addParameterSet(new SwissRailRaptorConfigGroup.ModeToModeTransferPenalty("rail", "bus", 999));
+                ConfigUtils.addOrGetModule(scenario.getConfig(), RustRoutingConfigGroup.class).coordinateWorkBudget = 7;
+                assertEquals(expected, result.get(20, TimeUnit.SECONDS));
+            } finally { worker.shutdownNow(); }
+        } finally { java.nio.file.Files.delete(file); }
+    }
+
+    @Test
+    public void backgroundPreparationNeverReadsLiveConfig() {
+        requireNative();
+        var scenario = scenario();
+        var guarded = org.mockito.Mockito.spy(scenario);
+        Thread caller = Thread.currentThread();
+        org.mockito.Mockito.doAnswer(invocation -> {
+            assertSame("Live config accessed outside the initialization thread", caller, Thread.currentThread());
+            return scenario.getConfig();
+        }).when(guarded).getConfig();
+        var settings = ConfigUtils.addOrGetModule(scenario.getConfig(), RustRoutingConfigGroup.class);
+        try (var runtime = new RustRoutingRuntime(guarded, settings)) {
+            for (int i = 0; i < 100; i++)
+                scenario.getConfig().scoring().addActivityParams(
+                        new org.matsim.core.config.groups.ScoringConfigGroup.ActivityParams("controller-" + i));
+            runtime.awaitReady();
+            assertNotNull(runtime.createTransitRouter().calcRoute(request(90)));
+            runtime.handleEvent(new org.matsim.pt.router.TransitScheduleChangedEvent(0));
+            assertNotNull(runtime.createTransitRouter().calcRoute(request(90)));
+        }
+    }
+
     @Test public void nativeDeclarationsLiveOnlyInTheRoutingPackage() throws Exception {
         assertTrue(java.lang.reflect.Modifier.isNative(NativePtRouter.class.getDeclaredMethod("protocolVersion").getModifiers()));
         assertThrows(ClassNotFoundException.class,

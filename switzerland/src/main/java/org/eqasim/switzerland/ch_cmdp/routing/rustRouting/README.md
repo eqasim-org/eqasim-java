@@ -52,8 +52,9 @@ download, clone or native initialization, and SwissRailRaptor remains selected. 
 
 ## Automatic setup
 
-All setup runs in the background alongside controller construction. The first routing request
-waits for it if needed. The resolution order is:
+Routing configuration is captured on the calling thread before controller construction.
+Library setup and timetable preprocessing run in the background. The first routing request
+waits for readiness if needed. The resolution order is:
 
 1. Explicit `libraryPath`, resolved against the MATSim config.
 2. The platform library already bundled in the simulation jar.
@@ -144,7 +145,12 @@ Rust. Re-reading the original config there would miss scenario and parameter ada
 After scenario adjustments and cleanup, one background worker streams a compact snapshot of the
 actual loaded schedule and preprocesses the native timetable/search indices. This overlaps
 controller construction. Starting after network edits prevents concurrent network reads/writes
-when DSim creates its isolated bicycle layer. Snapshotting never changes scenario objects. Routing waits only when it
+when DSim creates its isolated bicycle layer. Raptor parameter creation reads mutable scoring
+lists, so it runs synchronously before launching that worker. The worker uses captured routing
+parameters, transfer penalties, search options and a private config context for library paths.
+It never traverses live scoring configuration during controller initialization. Schedule
+refreshes use the same captured routing configuration with the updated timetable.
+Snapshotting never changes scenario objects. Routing waits only when it
 needs the completed timetable. The temporary snapshot is deleted on completion or failure.
 MATSim's existing DMC/routing threads call JNI directly, share immutable timetable/cost indices,
 and reuse a native workspace per thread. There is no inner worker pool, HTTP, JSON per query,

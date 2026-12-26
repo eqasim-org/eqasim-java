@@ -34,6 +34,26 @@ final class RustTimetableSnapshot {
     final RaptorParameters parameters;
     final RaptorStaticConfig walking;
     final Scenario scenario;
+    private final Inputs inputs;
+
+    /** Resolve MATSim's mutable configuration on the caller before publishing work to a thread. */
+    record Inputs(RaptorParameters parameters, RaptorStaticConfig walking,
+            List<Map<String, Object>> modeTransfers, RustRoutingConfigGroup search) {
+        static Inputs capture(Scenario scenario) {
+            var config = scenario.getConfig();
+            var parameters = EqasimRaptorUtils.createParameters(config,
+                    ConfigUtils.addOrGetModule(config, EqasimRaptorConfigGroup.class),
+                    scenario.getTransitSchedule(), false);
+            var walking = RaptorUtils.createStaticConfig(config);
+            List<Map<String, Object>> transfers = ConfigUtils.addOrGetModule(config, SwissRailRaptorConfigGroup.class)
+                    .getModeToModeTransferPenaltyParameterSets().stream()
+                    .map(p -> Map.<String, Object>of("from", p.fromMode, "to", p.toMode, "cost", p.transferPenalty))
+                    .toList();
+            var search = new RustRoutingConfigGroup();
+            ConfigUtils.addOrGetModule(config, RustRoutingConfigGroup.class).getParams().forEach(search::addParam);
+            return new Inputs(parameters, walking, transfers, search);
+        }
+    }
 
     RustTimetableSnapshot(Scenario scenario) {
         this(scenario, null, false);
@@ -43,7 +63,12 @@ final class RustTimetableSnapshot {
      * transfers without retaining a reference to any previous timetable. */
     @SuppressWarnings("null")
     RustTimetableSnapshot(Scenario scenario, RustTimetableSnapshot previous, boolean adaptive) {
+        this(scenario, previous, adaptive, previous == null ? Inputs.capture(scenario) : previous.inputs);
+    }
+
+    RustTimetableSnapshot(Scenario scenario, RustTimetableSnapshot previous, boolean adaptive, Inputs inputs) {
         this.scenario = scenario;
+        this.inputs = inputs;
         if (previous != null) {
             parameters = previous.parameters;
             walking = previous.walking;
@@ -56,14 +81,8 @@ final class RustTimetableSnapshot {
             return;
         }
         indices = new HashMap<>();
-        parameters =
-                EqasimRaptorUtils.createParameters(
-                        scenario.getConfig(),
-                        ConfigUtils.addOrGetModule(
-                                scenario.getConfig(), EqasimRaptorConfigGroup.class),
-                        scenario.getTransitSchedule(),
-                        false);
-        walking = RaptorUtils.createStaticConfig(scenario.getConfig());
+        parameters = inputs.parameters();
+        walking = inputs.walking();
         // Ignore unused facilities, just as SwissRailRaptor's stop index does.
         Map<Id<TransitStopFacility>, TransitStopFacility> served =
                 new TreeMap<>(Comparator.comparing(Id::toString));
@@ -305,22 +324,8 @@ final class RustTimetableSnapshot {
             costs.put("transfer_min", parameters.getTransferPenaltyMinimum());
         if (Double.isFinite(parameters.getTransferPenaltyMaximum()))
             costs.put("transfer_max", parameters.getTransferPenaltyMaximum());
-        var config =
-                ConfigUtils.addOrGetModule(scenario.getConfig(), SwissRailRaptorConfigGroup.class);
-        costs.put(
-                "mode_transfers",
-                config.getModeToModeTransferPenaltyParameterSets().stream()
-                        .map(
-                                p ->
-                                        Map.of(
-                                                "from",
-                                                p.fromMode,
-                                                "to",
-                                                p.toMode,
-                                                "cost",
-                                                p.transferPenalty))
-                        .toList());
-        var search = ConfigUtils.addOrGetModule(scenario.getConfig(), RustRoutingConfigGroup.class);
+        costs.put("mode_transfers", inputs.modeTransfers());
+        var search = inputs.search();
         // Omit default options to retain compatibility with existing native libraries.
         if (!search.networkPartition || search.transferBlocks || search.localBoundSettlements != 1024) {
             Map<String,Object> options = new LinkedHashMap<>();

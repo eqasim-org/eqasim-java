@@ -40,6 +40,8 @@ public final class RustRoutingRuntime
     private final AtomicLong generation = new AtomicLong();
     private final AtomicBoolean closed = new AtomicBoolean();
     final RustRoutingConfigGroup settings;
+    private final RustTimetableSnapshot.Inputs inputs;
+    private final org.matsim.core.config.Config installationConfig;
     // Striped counters avoid serializing MATSim's concurrent routing workers.
     private final LongAdder nativeQueries = new LongAdder();
     private final LongAdder nativeNanos = new LongAdder();
@@ -50,10 +52,17 @@ public final class RustRoutingRuntime
 
     /** Start after scenario/network adaptations; the worker overlaps controller construction. */
     public RustRoutingRuntime(Scenario scenario, RustRoutingConfigGroup settings) {
-        this.settings = settings;
         RustRoutingModule.validate(scenario.getConfig(), settings);
         adaptive = AdaptiveScheduleState.get(scenario);
         var initial = adaptive.snapshot();
+        // Raptor parameter creation traverses scoring lists that controller initialization mutates.
+        // Only this lightweight configuration capture runs synchronously; timetable export and
+        // native preprocessing still overlap controller construction.
+        inputs = RustTimetableSnapshot.Inputs.capture(scenario);
+        this.settings = new RustRoutingConfigGroup();
+        settings.getParams().forEach(this.settings::addParam);
+        installationConfig = org.matsim.core.config.ConfigUtils.createConfig();
+        installationConfig.setContext(scenario.getConfig().getContext());
         var executor = Executors.newSingleThreadExecutor(r -> {
             var thread = new Thread(r, "rust-pt-preprocessing"); thread.setDaemon(true); return thread;
         });
@@ -66,9 +75,9 @@ public final class RustRoutingRuntime
         Scenario scenario = adaptive.routingScenario(timetable);
         Path file = null; long started = System.nanoTime();
         try {
-            NativePtRouter.load(scenario.getConfig(), settings);
+            NativePtRouter.load(installationConfig, settings);
             var reusable = previous != null && previous.generation() == revision ? previous.snapshot() : null;
-            var snapshot = new RustTimetableSnapshot(scenario, reusable, adaptive.isActive());
+            var snapshot = new RustTimetableSnapshot(scenario, reusable, adaptive.isActive(), inputs);
             file = Files.createTempFile("eqasim-rust-timetable-", ".bin"); snapshot.write(file);
             var costs = snapshot.costsJson();
             // Replacements hold the write lock through export and open. All readers have
