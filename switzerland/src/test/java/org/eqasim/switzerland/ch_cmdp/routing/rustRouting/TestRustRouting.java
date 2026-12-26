@@ -91,6 +91,7 @@ public class TestRustRouting {
         settings.networkPartition = true;
         settings.transferBlocks = true;
         settings.localBoundSettlements = 3;
+        settings.eventProfiles = RustRoutingConfigGroup.EventProfiles.fine;
         settings.coordinateWorkBudget = 1234;
         settings.qualityWaitSeconds = 600;
         settings.qualityJourneySeconds = 7200;
@@ -113,6 +114,7 @@ public class TestRustRouting {
             assertTrue(nativeSettings.networkPartition);
             assertTrue(nativeSettings.transferBlocks);
             assertEquals(3,nativeSettings.localBoundSettlements);
+            assertEquals(RustRoutingConfigGroup.EventProfiles.fine, nativeSettings.eventProfiles);
             assertEquals(1234, nativeSettings.coordinateWorkBudget);
             assertEquals(600, nativeSettings.qualityWaitSeconds, 0);
             assertEquals(7200, nativeSettings.qualityJourneySeconds, 0);
@@ -149,6 +151,34 @@ public class TestRustRouting {
         Assume.assumeTrue(
                 "Pass -Drust.router.test.library to exercise JNI",
                 System.getProperty("rust.router.test.library") != null);
+    }
+
+    @Test
+    public void defaultProfilesAndAlternativesPreserveNativeJourneys() throws Exception {
+        var defaults = new RustRoutingConfigGroup();
+        assertEquals(RustRoutingConfigGroup.EventProfiles.compact, defaults.eventProfiles);
+        assertEquals(0, defaults.coordinateWorkBudget);
+        requireNative();
+        double[][] expected = null;
+        for (var profile : RustRoutingConfigGroup.EventProfiles.values()) {
+            var scenario = scenario();
+            var settings = ConfigUtils.addOrGetModule(scenario.getConfig(), RustRoutingConfigGroup.class);
+            settings.eventProfiles = profile;
+            try (var runtime = new RustRoutingRuntime(scenario, settings)) {
+                var ready = runtime.prepared();
+                var json = new com.fasterxml.jackson.databind.ObjectMapper().readTree(ready.snapshot().costsJson());
+                if (profile == RustRoutingConfigGroup.EventProfiles.off)
+                    assertFalse(json.path("_search").has("event_profiles"));
+                else assertEquals(profile.name(), json.path("_search").path("event_profiles").asText());
+                assertEquals(0, json.path("_coordinates").path("policy").path("work_budget").asInt(-1));
+                double[][] actual = new double[3][];
+                int i = 0;
+                for (double departure : new double[]{90, 110, 2000})
+                    actual[i++] = runtime.routeCoordinates(ready.handle(), request(departure));
+                if (expected == null) expected = actual;
+                else for (i = 0; i < actual.length; i++) assertArrayEquals(expected[i], actual[i], 1e-9);
+            }
+        }
     }
 
     private static Scenario scenario() {

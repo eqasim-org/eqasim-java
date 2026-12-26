@@ -327,12 +327,15 @@ final class RustTimetableSnapshot {
         costs.put("mode_transfers", inputs.modeTransfers());
         var search = inputs.search();
         // Omit default options to retain compatibility with existing native libraries.
-        if (!search.networkPartition || search.transferBlocks || search.localBoundSettlements != 1024) {
+        if (!search.networkPartition || search.transferBlocks || search.localBoundSettlements != 1024
+                || search.eventProfiles != RustRoutingConfigGroup.EventProfiles.off) {
             Map<String,Object> options = new LinkedHashMap<>();
             options.put("network_partition",search.networkPartition);
             options.put("transfer_blocks",search.transferBlocks);
             if (search.localBoundSettlements != 1024)
                 options.put("local_bound_settlements",search.localBoundSettlements);
+            if (search.eventProfiles != RustRoutingConfigGroup.EventProfiles.off)
+                options.put("event_profiles", search.eventProfiles.name());
             costs.put("_search",options);
         }
         if (NativePtRouter.hasCoordinates) costs.put("_coordinates", Map.of("radius", parameters.getSearchRadius(),

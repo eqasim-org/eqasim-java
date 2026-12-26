@@ -52,6 +52,24 @@ download, clone or native initialization, and SwissRailRaptor remains selected. 
 
 ## Automatic setup
 
+The Windows x64 and Linux x64 binaries checked into both repositories are built from
+RustRouter commit `7e756da0088b30afd0a2523a4619b87091f9dbe5`. Maven uses these files
+by default, including when Rust is unavailable. The Linux binary targets glibc 2.17.
+
+The default `eventProfiles=compact` enables scheduled-arrival lower bounds.
+`coordinateWorkBudget=0` enables their use for all coordinate searches. This was
+the fastest tested setting on the 500-trip Geneva sample. Compact profiles use one
+byte per scheduled connection per destination region in a shared table, with
+additional temporary preprocessing memory. They may reduce query work but do not
+impose a memory cap. `fine` uses two bytes per entry, and `off` disables profiles.
+Finite work budgets remain supported, with profiles used only by unrestricted
+fallback searches.
+
+Existing configs with an explicit `coordinateWorkBudget=2000000` retain that value.
+Set it to `0` to select the new default search policy. Changing this policy may
+change selected journeys. The upstream itinerary-hint API is separate and is not
+exposed through this MATSim JNI protocol.
+
 Routing configuration is captured on the calling thread before controller construction.
 Library setup and timetable preprocessing run in the background. The first routing request
 waits for readiness if needed. The resolution order is:

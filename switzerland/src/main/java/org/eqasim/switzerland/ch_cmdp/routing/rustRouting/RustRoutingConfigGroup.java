@@ -68,9 +68,17 @@ public final class RustRoutingConfigGroup extends ReflectiveConfigGroup {
     @Comment("Maximum stops settled while preparing query-local lower bounds; 0 is unlimited. Does not limit the route search.")
     public int localBoundSettlements = 1024;
 
+    public enum EventProfiles { off, compact, fine }
+
+    @Parameter
+    @Comment("Scheduled-arrival lower bounds: compact (default, one byte per connection per region), "
+            + "fine (two bytes), or off. Compact was fastest in the Geneva comparison. Profiles add "
+            + "shared preprocessing memory and accelerate unlimited searches, including exact fallbacks.")
+    public EventProfiles eventProfiles = EventProfiles.compact;
+
     @Parameter
     @Comment("Heuristic connection/transfer work budget per coordinate candidate search; 0 is exact. A feasible best-so-far route may be returned and marked rustRoutingBudgetLimited.")
-    public int coordinateWorkBudget = 2000000;
+    public int coordinateWorkBudget = 0;
     @Parameter
     @Comment("Expand found journeys with a pre-departure gap above this many seconds; 0 disables this trigger.")
     public double qualityWaitSeconds = 1800;
